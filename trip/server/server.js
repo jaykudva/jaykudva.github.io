@@ -568,6 +568,50 @@ app.put('/api/state', requirePassword, async (req, res) => {
   res.json({ ok: true, updatedAt: data.updated_at });
 });
 
+// ── where2meet / when2meet ──────────────────────────────────────────────────
+// One row per person, so people answering at the same time never overwrite each
+// other (unlike trip_state, which is saved as a whole document).
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// GET /api/meet — everyone's answers for this trip
+app.get('/api/meet', requirePassword, async (req, res) => {
+  const sb = getSupabase();
+  if (!sb) return res.status(500).json({ error: 'Database not configured' });
+
+  const { data, error } = await sb
+    .from('trip_meet_prefs')
+    .select('person_id, places, dates, days_off')
+    .eq('trip_id', req.tripId);
+
+  if (error) return res.status(502).json({ error: error.message });
+  res.json({
+    prefs: data.map(r => ({ personId: r.person_id, places: r.places, dates: r.dates, daysOff: r.days_off })),
+  });
+});
+
+// PUT /api/meet/:personId  { places: string[], dates: "YYYY-MM-DD"[], daysOff: int|null }
+app.put('/api/meet/:personId', requirePassword, async (req, res) => {
+  const sb = getSupabase();
+  if (!sb) return res.status(500).json({ error: 'Database not configured' });
+
+  const { personId } = req.params;
+  const { places, dates, daysOff } = req.body || {};
+  const valid =
+    personId.length <= 64 &&
+    Array.isArray(places) && places.length <= 300 && places.every(p => typeof p === 'string' && p.length <= 80) &&
+    Array.isArray(dates) && dates.length <= 800 && dates.every(d => DATE_RE.test(d)) &&
+    (daysOff === null || (Number.isInteger(daysOff) && daysOff >= 0 && daysOff <= 60));
+  if (!valid) return res.status(400).json({ error: 'Invalid preferences' });
+
+  const { error } = await sb.from('trip_meet_prefs').upsert({
+    trip_id: req.tripId, person_id: personId,
+    places, dates, days_off: daysOff, updated_at: new Date().toISOString(),
+  });
+  if (error) return res.status(502).json({ error: error.message });
+  res.json({ ok: true });
+});
+
 // Export for Vercel serverless; also listen directly when run via `node server.js`
 module.exports = app;
 if (require.main === module) {
