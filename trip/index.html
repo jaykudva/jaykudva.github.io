@@ -8,6 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="meet.css">
 </head>
 <body>
 
@@ -23,6 +24,8 @@
       </div>
     </div>
     <nav class="seg header-tabs" aria-label="Views">
+      <button class="tab-btn" data-tab="where">Where</button>
+      <button class="tab-btn" data-tab="when">When</button>
       <button class="tab-btn active" data-tab="calendar">Plan</button>
       <button class="tab-btn" data-tab="map">Map</button>
     </nav>
@@ -102,6 +105,10 @@
       <p>Edit an event and use the pin button to add a location.</p>
     </div>
   </div>
+
+  <!-- ── where2meet / when2meet ── -->
+  <div id="where-view" class="hidden"></div>
+  <div id="when-view" class="hidden"></div>
 
   <div id="toast" role="status" aria-live="polite"></div>
 
@@ -381,6 +388,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="ui.js"></script>
+  <script src="meet.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -293,11 +293,7 @@ async function submitPassword() {
     }
     lastSyncedAt = updatedAt;
     hidePasswordGate();
-    updateHomeButton();
-    updateDestinationButton();
-    render();
-    scrollToHour(17);
-    startSyncPoll();
+    enterTrip();
   } catch {
     errEl.textContent = 'Could not reach the server. Try again.';
     errEl.classList.remove('hidden');
@@ -670,7 +666,10 @@ function render() {
   renderFilterBar();
   renderUnscheduled();
 
-  const mobileAgenda = activeTab === 'calendar' && isMobile();
+  if (activeTab === 'where' || activeTab === 'when') { Meet.render(); return; }
+  if (activeTab === 'map') { renderMapDayStrip(); renderMap(); return; }
+
+  const mobileAgenda = isMobile();
   calContainer.classList.toggle('hidden', mobileAgenda);
   agendaView.classList.toggle('hidden', !mobileAgenda);
 
@@ -686,10 +685,8 @@ function render() {
     updateColumnWidths();
   }
 
-  if (activeTab === 'map') { renderMapDayStrip(); renderMap(); }
-
   // Async: fetch travel times and inject indicators after render settles
-  if (activeTab === 'calendar' && !mobileAgenda) renderTravelTimes();
+  if (!mobileAgenda) renderTravelTimes();
 }
 
 function renderTimeGutter() {
@@ -1950,37 +1947,37 @@ function renderPeopleChips(containerId, selectedIds = [], selectedClass = 'selec
 
 // ── Tab switching ─────────────────────────────────────────────────────────────
 
-tabBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
-    activeTab = btn.dataset.tab;
-    tabBtns.forEach(b => b.classList.toggle('active', b === btn));
-    moveSegThumb(btn.parentElement);
-    calendarView.classList.toggle('hidden',     activeTab !== 'calendar');
-    mapView.classList.toggle('hidden',          activeTab !== 'map');
-    mapLegend.classList.toggle('hidden',        activeTab !== 'map');
-    calZoomControl.classList.toggle('hidden',   activeTab !== 'calendar');
-    btnHomeTravelCtrl.classList.toggle('hidden', activeTab !== 'calendar');
+const whereView = document.getElementById('where-view');
+const whenView  = document.getElementById('when-view');
 
-    if (activeTab === 'map') {
-      // Leaflet needs the container visible before init
-      setTimeout(() => { initMap(); renderMapDayStrip(); renderMap(); }, 50);
-    } else if (isMobile()) {
-      calContainer.classList.add('hidden');
-      agendaView.classList.remove('hidden');
-      const n = getDayCount();
-      if (agendaDay == null || agendaDay < 1 || agendaDay > n) agendaDay = defaultAgendaDay();
-      renderAgenda();
-      renderAgendaTravelTimes();
-    } else {
-      // Recalculate layout after returning to calendar
-      calContainer.classList.remove('hidden');
-      agendaView.classList.add('hidden');
-      updateHourHeight();
-      repositionAllCards();
-      scrollToHour(17);
-    }
-  });
-});
+function setTab(tab) {
+  activeTab = tab;
+  tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  moveSegThumb(document.querySelector('.header-tabs'));
+
+  const meeting = tab === 'where' || tab === 'when';
+  calendarView.classList.toggle('hidden', tab !== 'calendar');
+  mapView.classList.toggle('hidden',      tab !== 'map');
+  whereView.classList.toggle('hidden',    tab !== 'where');
+  whenView.classList.toggle('hidden',     tab !== 'when');
+  document.getElementById('filter-bar').classList.toggle('hidden', meeting);
+  btnAddEvent.classList.toggle('hidden', meeting);
+  btnAddFlight.classList.toggle('hidden', meeting);
+  mapLegend.classList.toggle('hidden',         tab !== 'map');
+  calZoomControl.classList.toggle('hidden',    tab !== 'calendar' || isMobile());
+  btnHomeTravelCtrl.classList.toggle('hidden', tab !== 'calendar');
+  Meet.setActive(meeting ? tab : null);
+
+  if (tab === 'map') {
+    // Leaflet needs the container visible before init
+    setTimeout(() => { initMap(); leafletMap.invalidateSize(); render(); }, 50);
+  } else {
+    render();
+    if (tab === 'calendar' && !isMobile()) scrollToHour(17);
+  }
+}
+
+tabBtns.forEach(btn => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
 
 // ── Map day strip ─────────────────────────────────────────────────────────────
 
@@ -3491,6 +3488,16 @@ async function showLandingPage() {
   });
 }
 
+// First paint after the password is accepted. New trips (no dates yet) start at
+// "Where"; everything else opens on the plan.
+function enterTrip() {
+  updateHomeButton();
+  updateDestinationButton();
+  Meet.load();
+  setTab(state.startDate ? 'calendar' : 'where');
+  startSyncPoll();
+}
+
 // Bootstrap: render nothing until auth confirmed
 (async () => {
   if (!tripId) {
@@ -3502,11 +3509,7 @@ async function showLandingPage() {
     const ok = await syncLoad();
     if (ok) {
       hidePasswordGate();
-      updateHomeButton();
-      updateDestinationButton();
-      render();
-      scrollToHour(17);
-      startSyncPoll();
+      enterTrip();
     }
     // if not ok, syncLoad already called showPasswordGate()
   } else {
