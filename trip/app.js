@@ -2166,6 +2166,7 @@ function renderMap() {
         popupAnchor:[0, -17],
       });
       const m = L.marker([airport.lat, airport.lng], { icon });
+      m.isAirport = true;
       const dayLbl = fDay != null ? getDayLabel(fDay) : null;
       const dayStr = dayLbl ? `Day ${dayLbl.num} · ${dayLbl.dow} ${dayLbl.date}` : '';
       const people = (f.people || []).map(p => getPersonName(p)).join(', ');
@@ -2185,8 +2186,11 @@ function renderMap() {
   mapNoCoordsEl.classList.toggle('hidden', hasAnyMarker);
 
   if (hasAnyMarker) {
-    const group = L.featureGroup(mapMarkers);
-    leafletMap.fitBounds(group.getBounds().pad(0.3));
+    // Zoom to where the plans are. A far-off airport would zoom the map out to
+    // a continent, so airports only count when there is nothing else.
+    const places = mapMarkers.filter(m => !m.isAirport);
+    const group = L.featureGroup(places.length ? places : mapMarkers);
+    leafletMap.fitBounds(group.getBounds().pad(0.15), { maxZoom: 15 });
   } else {
     // No home, no events: fall back to destination → home → world view
     const { center, zoom } = defaultMapView();
