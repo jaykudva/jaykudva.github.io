@@ -72,11 +72,9 @@ function migrateState() {
       ...(state.flights || []).flatMap(f => f.people || []),
     ]);
     if (allIds.size > 0) {
-      const legacyName  = { jay: 'Jay', abi: 'Abi', austin: 'Austin', johanna: 'Johanna' };
-      const legacyColor = { jay: '#f97316', abi: '#ec4899', austin: '#22c55e', johanna: '#3b82f6' };
       for (const id of allIds) {
         if (!state.people.some(p => p.id === id))
-          state.people.push({ id, name: legacyName[id] || id, color: legacyColor[id] || '#64748b' });
+          state.people.push({ id, name: id.charAt(0).toUpperCase() + id.slice(1), color: nextPersonColor() });
       }
     }
   }
@@ -304,7 +302,7 @@ async function submitPassword() {
 
 // ── UI state (not persisted) ──────────────────────────────────────────────────
 
-let viewFilter = 'all';          // 'all' | 'jay-abi' | 'austin-johanna'
+let viewFilter = 'all';          // 'all' | a person id
 let activeTab  = 'calendar';     // 'calendar' | 'map'
 let leafletMap   = null;
 let mapTileLayer = null;
