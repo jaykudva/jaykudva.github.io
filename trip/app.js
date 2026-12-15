@@ -2016,9 +2016,12 @@ function renderMapDayStrip() {
 
 // ── Map ───────────────────────────────────────────────────────────────────────
 
-const TILE_DARK  = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const TILE_LIGHT = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-const TILE_ATTR  = '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>';
+// Basemap: OpenFreeMap vector tiles (no key, no account), drawn by MapLibre
+// inside Leaflet so markers and popups stay as they are.
+const MAP_STYLE = theme => `https://tiles.openfreemap.org/styles/${theme}`;
+const MAP_ATTR  = '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://openmaptiles.org">OpenMapTiles</a> Data from <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>';
+const MAPLIBRE  = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
+const MAPLIBRE_LEAFLET = 'https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js';
 
 // Center priority: destination coords → home coords → world view.
 function defaultMapView() {
@@ -2034,15 +2037,38 @@ function initMap() {
   leafletMap = L.map('leaflet-map', {
     center, zoom,
     zoomControl: true,
+    maxZoom: 19,
   });
-  mapTileLayer = L.tileLayer(isDark ? TILE_DARK : TILE_LIGHT, {
-    attribution: TILE_ATTR, subdomains: 'abcd', maxZoom: 19,
-  }).addTo(leafletMap);
+  addBasemap();
+}
+
+const loadScript = src => new Promise((resolve, reject) => {
+  const tag = document.createElement('script');
+  tag.src = src; tag.onload = resolve; tag.onerror = reject;
+  document.head.appendChild(tag);
+});
+
+// Loaded on the first visit to Map; markers don't wait for it.
+async function addBasemap() {
+  try {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = `${MAPLIBRE}.css`;
+    document.head.appendChild(css);
+    await loadScript(`${MAPLIBRE}.js`);
+    await loadScript(MAPLIBRE_LEAFLET);
+    mapTileLayer = L.maplibreGL({ style: MAP_STYLE(isDark ? 'dark' : 'positron') }).addTo(leafletMap);
+    leafletMap.attributionControl.addAttribution(MAP_ATTR);
+  } catch (err) {
+    // no WebGL, or the library didn't load: plain OpenStreetMap tiles
+    console.warn('vector basemap unavailable', err);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19,
+    }).addTo(leafletMap);
+  }
 }
 
 function swapMapTiles() {
-  if (!leafletMap || !mapTileLayer) return;
-  mapTileLayer.setUrl(isDark ? TILE_DARK : TILE_LIGHT);
+  mapTileLayer?.getMaplibreMap()?.setStyle(MAP_STYLE(isDark ? 'dark' : 'positron'));
 }
 
 function renderMap() {
