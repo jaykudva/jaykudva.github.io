@@ -34,6 +34,8 @@ const Meet = (() => {
 
   const meKey = () => `trip-me-${tripId}`;
   const me = () => (state.people || []).find(p => p.id === localStorage.getItem(meKey())) || null;
+  // With nobody selected there is no "mine" — you're looking at the group.
+  const showing = () => me() ? scope : 'all';
   const blank = () => ({ places: {}, dates: [], daysOff: null });
   // Early answers were a plain list of places; read those as "love".
   const asFeelings = places => Array.isArray(places) ? Object.fromEntries(places.map(k => [k, 'love'])) : places || {};
@@ -82,6 +84,7 @@ const Meet = (() => {
     active = tab;
     scope = 'mine';
     clearInterval(pollTimer);
+    lastShowing = null;
     if (!tab) { stopSpin(); return; }
     load();
     pollTimer = setInterval(load, 15_000);
@@ -115,12 +118,14 @@ const Meet = (() => {
     if (host.dataset.signature === signature) return;
     host.dataset.signature = signature;
     host.innerHTML = '';
-    host.appendChild(el('h3', 'meet-sub', current ? 'Answering as' : 'First, who are you?'));
+    host.appendChild(el('h3', 'meet-sub', current ? 'Answering as' : 'Who are you?'));
     const chips = el('div', 'people-chips');
     (state.people || []).forEach(p => {
       const chip = el('button', `person-chip${current?.id === p.id ? ' selected' : ''}`, p.name);
       chip.style.setProperty('--chip-color', p.color);
-      chip.addEventListener('click', () => pickMe(p.id));
+      chip.setAttribute('aria-pressed', String(current?.id === p.id));
+      // tapping your own name again steps back to the group view
+      chip.addEventListener('click', () => pickMe(current?.id === p.id ? null : p.id));
       chips.appendChild(chip);
     });
     const input = el('input', 'field meet-name');
@@ -138,11 +143,14 @@ const Meet = (() => {
     });
     chips.appendChild(input);
     host.appendChild(chips);
+    if (current) host.appendChild(el('p', 'meet-hint meet-who-hint', 'Tap your name again to see the group.'));
   }
 
   function pickMe(id) {
     if (saveTimer && dirtyId) flush(dirtyId);
-    localStorage.setItem(meKey(), id);
+    if (id) localStorage.setItem(meKey(), id); else localStorage.removeItem(meKey());
+    scope = id ? 'mine' : 'all';
+    brush = 'love'; // each person starts on the positive choice
     render();
   }
 
@@ -157,9 +165,13 @@ const Meet = (() => {
   function scopeControl(host) {
     const seg = el('div', 'seg meet-scope');
     [['mine', 'Mine'], ['all', 'Everyone']].forEach(([value, label]) => {
-      const btn = el('button', scope === value ? 'active' : '', label);
+      const btn = el('button', showing() === value ? 'active' : '', label);
       btn.dataset.scope = value;
-      btn.addEventListener('click', () => { scope = value; render(); });
+      btn.addEventListener('click', () => {
+        if (value === 'mine' && needMe()) return;
+        scope = value;
+        render();
+      });
       seg.appendChild(btn);
     });
     host.appendChild(seg);
@@ -167,7 +179,7 @@ const Meet = (() => {
 
   function syncScope(view) {
     const seg = view.querySelector('.meet-scope');
-    seg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.scope === scope));
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.scope === showing()));
     moveSegThumb(seg);
   }
 
@@ -177,6 +189,7 @@ const Meet = (() => {
   let geoPromise = null;
   let canvas, ctx, projection, hover = null, zoom = 1, rotation = [95, -32, 0];
   let spinFrame = null, drawQueued = false;
+  let grow = 1, growFrame = null, lastShowing = null;
 
   const placeLabel = key => key.startsWith('US:') ? `${key.slice(3)}, US` : key;
 
@@ -340,19 +353,17 @@ const Meet = (() => {
       .slice(0, 8);
     if (ranked.length) results.appendChild(el('h3', 'meet-sub', 'Front runners'));
     ranked.forEach(([key, v]) => {
-      const row = el('div', 'meet-row');
+      const winner = state.destination?.label === placeLabel(key);
+      const row = el('div', `meet-row${winner ? ' is-winner' : ''}`);
       const name = el('button', 'meet-row-main', placeLabel(key));
       name.title = 'Show on the globe';
       name.addEventListener('click', () => flyTo(key));
-      const use = el('button', 'chip-btn', 'Set');
-      use.title = 'Make this the trip destination';
-      use.addEventListener('click', () => {
-        openDestinationModal();
-        document.getElementById('dest-label').value = placeLabel(key);
-        document.getElementById('dest-address').value = placeLabel(key);
-      });
-      const count = [v.love.length && `${v.love.length} love`, v.open.length && `${v.open.length} fine`].filter(Boolean).join(', ');
-      row.append(name, el('span', 'meet-hint', count), faces([...v.love, ...v.open]), use);
+      name.appendChild(el('span', 'meet-hint', countLabel(v)));
+      const pick = el('button', 'chip-btn', winner ? 'Winner' : 'Pick winner');
+      if (winner) pick.insertAdjacentHTML('afterbegin', icon('check', 13));
+      pick.title = 'Make this the trip destination';
+      pick.addEventListener('click', () => pickWinner(key));
+      row.append(name, faces([...v.love, ...v.open]), pick);
       results.appendChild(row);
     });
     const out = tally.filter(([, v]) => v.no.length);
@@ -365,6 +376,79 @@ const Meet = (() => {
       row.append(name, el('span', 'meet-hint', 'rather not:'), faces(v.no));
       results.appendChild(row);
     });
+  }
+
+  const countLabel = v =>
+    [v.love.length && `${v.love.length} love`, v.open.length && `${v.open.length} fine`, v.no.length && `${v.no.length} rather not`]
+      .filter(Boolean).join(', ');
+
+  // Opens the destination sheet filled in, so the timezone can be confirmed.
+  // Coordinates come from the globe itself — no paid lookup.
+  function pickWinner(key) {
+    openDestinationModal();
+    document.getElementById('dest-label').value = placeLabel(key);
+    document.getElementById('dest-address').value = placeLabel(key);
+    const feature = geo && featureFor(key);
+    if (!feature) return;
+    const [lng, lat] = d3.geoCentroid(feature);
+    pendingDestLocation = { lat, lng, address: placeLabel(key) };
+  }
+
+  // ── Leaders, raised off the globe ──────────────────────────────────────────
+
+  // Places someone would love and nobody has vetoed; each "love" adds one step.
+  function leaders() {
+    if (showing() !== 'all') return [];
+    const loved = [...votes()].filter(([, v]) => v.love.length && !v.no.length);
+    const top = Math.max(1, ...loved.map(([, v]) => v.love.length));
+    const step = Math.min(14, 48 / top) * Math.sqrt(zoom);
+    return loved
+      .map(([key, v]) => ({ key, feature: featureFor(key), count: v.love.length, height: v.love.length * step * grow }))
+      .filter(l => l.feature);
+  }
+
+  function drawLeaders(token) {
+    const facing = [-rotation[0], -rotation[1]];
+    const shown = leaders()
+      .map(l => ({ ...l, centre: d3.geoCentroid(l.feature) }))
+      // paint from the back of the screen forward so nearer blocks overlap farther ones
+      .sort((a, b) => projection(a.centre)[1] - projection(b.centre)[1]);
+    shown.forEach(({ feature, centre, count, height }) => {
+      const shape = new Path2D();
+      d3.geoPath(projection, shape)(feature);
+      const layer = (lift, color) => {
+        ctx.save(); ctx.translate(0, -lift);
+        ctx.fillStyle = color; ctx.fill(shape);
+        ctx.restore();
+      };
+      layer(-3, 'rgba(0,0,0,.16)'); // ground shadow
+      for (let lift = 0; lift < height; lift += 1) layer(lift, '#0c7a41');
+      layer(height, token('--cat-activity'));
+      ctx.save(); ctx.translate(0, -height);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke(shape);
+      ctx.restore();
+      if (d3.geoDistance(centre, facing) > Math.PI / 2 - 0.15) return; // round the back
+      const [x, y] = projection(centre);
+      ctx.beginPath(); ctx.arc(x, y - height, 11, 0, 2 * Math.PI);
+      ctx.fillStyle = token('--text'); ctx.fill();
+      ctx.fillStyle = token('--bg');
+      ctx.font = '800 12px Figtree, system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(count), x, y - height + 0.5);
+    });
+  }
+
+  // Blocks rise from the surface each time the group view appears.
+  function raise() {
+    cancelAnimationFrame(growFrame);
+    const start = performance.now();
+    const step = now => {
+      const t = Math.min(1, (now - start) / 700);
+      grow = 1 - Math.pow(1 - t, 4);
+      draw(false);
+      if (t < 1) growFrame = requestAnimationFrame(step);
+    };
+    growFrame = requestAnimationFrame(step);
   }
 
   // ── Globe drawing and gestures ─────────────────────────────────────────────
@@ -408,7 +492,7 @@ const Meet = (() => {
     const places = me() ? mine().places : {};
     // Mine: my three colours. Everyone: any "rather not" wins, then how much love.
     const paint = key => {
-      if (scope === 'mine') return places[key] ? [colorOf(places[key]), 0.92] : null;
+      if (showing() === 'mine') return places[key] ? [colorOf(places[key]), 0.92] : null;
       const v = tally.get(key);
       if (!v) return null;
       const share = n => 0.3 + 0.65 * (n / Math.max(voters, 1));
@@ -433,9 +517,13 @@ const Meet = (() => {
     const hovered = hover && !moving && featureFor(hover);
     if (hovered) stroke(hovered, token('--text'), 1.6);
     stroke({ type: 'Sphere' }, border, 1.5);
+    drawLeaders(token);
   }
 
   function placeAt(x, y) {
+    // a raised block is drawn above its real position, so test it where it appears
+    const raised = leaders().reverse().find(l => d3.geoContains(l.feature, projection.invert([x, y + l.height])));
+    if (raised) return raised.key;
     const [cx, cy] = projection.translate();
     if (Math.hypot(x - cx, y - cy) > projection.scale()) return null; // off the globe
     const point = projection.invert([x, y]);
@@ -505,7 +593,8 @@ const Meet = (() => {
         const next = placeAt(e.offsetX, e.offsetY);
         label.classList.toggle('hidden', !next);
         if (next) {
-          label.textContent = placeLabel(next);
+          const v = showing() === 'all' && votes().get(next);
+          label.textContent = v ? `${placeLabel(next)}: ${countLabel(v)}` : placeLabel(next);
           label.style.transform = `translate(${e.offsetX + 14}px, ${e.offsetY + 14}px)`;
         }
         if (next !== hover) { hover = next; queueDraw(); }
@@ -600,6 +689,7 @@ const Meet = (() => {
 
   function setDates(dates, on) {
     if (needMe()) return;
+    viewMonth ??= 0; // stay put once someone starts editing
     const set = new Set(mine().dates);
     dates.forEach(d => on ? set.add(d) : set.delete(d));
     mine().dates = [...set].sort();
@@ -610,13 +700,23 @@ const Meet = (() => {
 
   const toggleDates = dates => setDates(dates, !dates.every(d => mine().dates.includes(d)));
 
+  let viewMonth = null; // index into monthList()
+
   function buildWhen(view) {
     view.innerHTML = `
       <div class="meet">
         <div class="meet-stage cal-stage">
           <div class="cal-toolbar"></div>
-          <div class="month-strip"></div>
-          <div class="month-grid"></div>
+          <section class="month-card">
+            <header class="month-head">
+              <button class="btn-icon" data-move="-1" aria-label="Previous month"><span data-icon="back"></span></button>
+              <h3 class="month-name" aria-live="polite"></h3>
+              <button class="btn-icon month-next" data-move="1" aria-label="Next month"><span data-icon="back"></span></button>
+            </header>
+            <div class="weeks"></div>
+            <button class="chip-btn month-all"></button>
+          </section>
+          <div class="month-strip" aria-label="Jump to a month"></div>
         </div>
         <aside class="meet-panel">
           <h2>When can you go?</h2>
@@ -631,8 +731,8 @@ const Meet = (() => {
           <button class="btn-primary meet-next">Start planning</button>
         </aside>
       </div>`;
+    hydrateIcons(view);
     scopeControl(view.querySelector('.cal-toolbar'));
-    view.querySelector('.cal-toolbar').prepend(el('p', 'meet-hint', 'Click a month, a week or single days. Drag to paint several.'));
     view.querySelector('.meet-next').addEventListener('click', () => setTab('calendar'));
 
     const input = view.querySelector('.stepper input');
@@ -649,47 +749,49 @@ const Meet = (() => {
       setDaysOff(current == null ? 5 : Math.max(0, Math.min(60, current + Number(btn.dataset.step))));
     }));
 
+    view.querySelectorAll('[data-move]').forEach(btn => btn.addEventListener('click', () => {
+      viewMonth = Math.max(0, Math.min(MONTHS_AHEAD - 1, viewMonth + Number(btn.dataset.move)));
+      render();
+    }));
+    view.querySelector('.month-all').addEventListener('click', () => toggleDates(monthList()[viewMonth].open));
+
     const strip = view.querySelector('.month-strip');
-    const grid = view.querySelector('.month-grid');
-    monthList().forEach(month => {
-      const short = month.first.toLocaleDateString('en-US', { month: 'short' });
-      const chip = el('button', 'chip-btn month-chip', short);
-      chip.dataset.from = month.open[0] || '';
-      chip.addEventListener('click', () => toggleDates(month.open));
-      strip.appendChild(chip);
-
-      const card = el('section', 'month');
-      const title = el('button', 'month-title', month.first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
-      title.title = 'Select the whole month';
-      title.addEventListener('click', () => toggleDates(month.open));
-      card.appendChild(title);
-
-      const weeks = el('div', 'weeks');
-      weeks.appendChild(el('span'));
-      'SMTWTFS'.split('').forEach(d => weeks.appendChild(el('span', 'dow', d)));
-      const cells = Array(month.first.getDay()).fill(null).concat(month.all);
-      for (let i = 0; i < cells.length; i += 7) {
-        const week = cells.slice(i, i + 7);
-        const open = week.filter(d => d && month.open.includes(d));
-        const pick = el('button', 'week-pick', '›');
-        pick.title = 'Select this week';
-        pick.setAttribute('aria-label', 'Select this week');
-        pick.disabled = !open.length;
-        pick.addEventListener('click', () => toggleDates(open));
-        weeks.appendChild(pick);
-        for (let c = 0; c < 7; c++) {
-          const date = week[c];
-          if (!date) { weeks.appendChild(el('span')); continue; }
-          const day = el('button', 'day', String(Number(date.slice(8))));
-          day.dataset.date = date;
-          day.disabled = !month.open.includes(date);
-          weeks.appendChild(day);
-        }
-      }
-      card.appendChild(weeks);
-      grid.appendChild(card);
+    monthList().forEach((month, i) => {
+      const tile = el('button', 'month-tile', month.first.toLocaleDateString('en-US', { month: 'short' }));
+      tile.appendChild(el('span', 'month-meter'));
+      tile.addEventListener('click', () => { viewMonth = i; render(); });
+      strip.appendChild(tile);
     });
-    bindPainting(grid);
+    bindPainting(view.querySelector('.weeks'));
+  }
+
+  // The grid for one month; rebuilt only when the month changes.
+  function drawMonth(view, month) {
+    const weeks = view.querySelector('.weeks');
+    if (weeks.dataset.month === month.all[0]) return;
+    weeks.dataset.month = month.all[0];
+    weeks.innerHTML = '';
+    weeks.appendChild(el('span'));
+    'SMTWTFS'.split('').forEach(d => weeks.appendChild(el('span', 'dow', d)));
+    const cells = Array(month.first.getDay()).fill(null).concat(month.all);
+    for (let i = 0; i < cells.length; i += 7) {
+      const week = cells.slice(i, i + 7);
+      const open = week.filter(d => d && month.open.includes(d));
+      const pick = el('button', 'week-pick', '›');
+      pick.title = 'Select this week';
+      pick.setAttribute('aria-label', 'Select this week');
+      pick.disabled = !open.length;
+      pick.addEventListener('click', () => toggleDates(open));
+      weeks.appendChild(pick);
+      for (let c = 0; c < 7; c++) {
+        const date = week[c];
+        if (!date) { weeks.appendChild(el('span')); continue; }
+        const day = el('button', 'day', String(Number(date.slice(8))));
+        day.dataset.date = date;
+        day.disabled = !month.open.includes(date);
+        weeks.appendChild(day);
+      }
+    }
   }
 
   // Mouse/pen: drag across days to paint. Touch and keyboard: click toggles, so
@@ -728,26 +830,46 @@ const Meet = (() => {
     const person = me();
     const own = new Set(mine().dates);
     const people = answered('dates');
+    const months = monthList();
+    const group = showing() === 'all';
+
+    // Open on the first month that has an answer in it, once answers have arrived.
+    if (viewMonth == null) {
+      const first = people.flatMap(p => prefs[p.id].dates).filter(d => d >= months[0].open[0]).sort()[0];
+      const found = months.findIndex(m => m.all.includes(first));
+      if (found >= 0) viewMonth = found;
+    }
+    const index = viewMonth ?? 0;
+    const month = months[index];
+    drawMonth(view, month);
+    view.querySelector('.month-name').textContent = month.first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    view.querySelector('[data-move="-1"]').disabled = index === 0;
+    view.querySelector('[data-move="1"]').disabled = index === MONTHS_AHEAD - 1;
+    const whole = month.open.every(d => own.has(d));
+    view.querySelector('.month-all').textContent = whole && !group ? 'Clear this month' : 'I’m free all month';
 
     view.querySelectorAll('.day').forEach(day => {
       const date = day.dataset.date;
       const free = people.filter(p => prefs[p.id].dates.includes(date));
-      const isMine = scope === 'mine' && own.has(date);
-      const heat = scope === 'all' && free.length ? free.length / people.length : 0;
+      const isMine = !group && own.has(date);
+      const heat = group && free.length ? free.length / people.length : 0;
       day.classList.toggle('on', isMine);
       day.classList.toggle('full', heat === 1 && people.length > 1);
       day.style.setProperty('--on', person?.color || 'var(--accent)');
-      day.style.setProperty('--heat', heat && heat < 1 ? `${Math.round(18 + heat * 60)}%` : heat ? '100%' : '0%');
+      day.style.setProperty('--heat', heat === 1 ? '100%' : heat ? `${Math.round(18 + heat * 60)}%` : '0%');
       day.classList.toggle('heat', heat > 0);
-      day.title = scope === 'all' && free.length ? `Free: ${free.map(p => p.name).join(', ')}` : '';
+      day.title = group && free.length ? `Free: ${free.map(p => p.name).join(', ')}` : '';
       day.setAttribute('aria-pressed', String(isMine));
     });
 
-    view.querySelectorAll('.month-chip').forEach((chip, i) => {
-      const open = monthList()[i].open;
-      const count = open.filter(d => own.has(d)).length;
-      chip.classList.toggle('is-full', count > 0 && count === open.length);
-      chip.classList.toggle('is-set', count > 0 && count < open.length);
+    // Strip: a meter per month shows how much of it is free (mine, or the group's average).
+    view.querySelectorAll('.month-tile').forEach((tile, i) => {
+      const open = months[i].open;
+      const share = group
+        ? people.reduce((sum, p) => sum + open.filter(d => prefs[p.id].dates.includes(d)).length, 0) / Math.max(1, open.length * people.length)
+        : open.filter(d => own.has(d)).length / Math.max(1, open.length);
+      tile.classList.toggle('active', i === index);
+      tile.style.setProperty('--share', `${Math.round(share * 100)}%`);
     });
 
     const input = view.querySelector('.stepper input');
@@ -820,8 +942,17 @@ const Meet = (() => {
       (active === 'where' ? buildWhere : buildWhen)(view);
     }
     syncScope(view);
-    if (active === 'where') { renderWherePanel(view); queueDraw(); }
-    else renderWhen(view);
+    if (active === 'where') {
+      renderWherePanel(view);
+      const entering = showing() === 'all' && lastShowing !== 'all' && geo && projection;
+      if (geo && projection) lastShowing = showing();
+      if (!entering) { queueDraw(); return; }
+      const top = [...votes()].filter(([, v]) => v.love.length && !v.no.length)
+        .sort(([, a], [, b]) => b.love.length - a.love.length)[0];
+      grow = 0;
+      if (top) flyTo(top[0]);
+      raise();
+    } else renderWhen(view);
   }
 
   // app.js's render(), which this module's own render() shadows
