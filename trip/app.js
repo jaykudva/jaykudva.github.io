@@ -1948,6 +1948,15 @@ function renderPeopleChips(containerId, selectedIds = [], selectedClass = 'selec
 const whereView = document.getElementById('where-view');
 const whenView  = document.getElementById('when-view');
 
+// What bounces in when you arrive on each tab.
+const ARRIVALS = {
+  calendar: '#calendar-view .day-head, #calendar-view .event-card, #calendar-view .agenda-row',
+  where:    '#where-view .meet-panel > *',
+  when:     '#when-view .month-card, #when-view .month-tile, #when-view .meet-panel > *',
+  map:      '#map-day-strip > *',
+};
+let arrivedOn = null;
+
 function setTab(tab) {
   activeTab = tab;
   tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -1973,6 +1982,8 @@ function setTab(tab) {
     render();
     if (tab === 'calendar' && !isMobile()) scrollToHour(17);
   }
+  if (arrivedOn !== tab) Motion.enter(ARRIVALS[tab]);
+  arrivedOn = tab;
 }
 
 tabBtns.forEach(btn => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
@@ -2921,6 +2932,7 @@ btnDestLocate.addEventListener('click', async () => {
 
 destModalSave.addEventListener('click', () => {
   const label = destLabelEl.value.trim() || 'destination';
+  if (activeTab === 'where' && label !== state.destination?.label) Motion.confetti();
   state.destination = {
     label, tz: destTzEl.value,
     lat: pendingDestLocation?.lat ?? state.destination?.lat ?? null,
@@ -3442,6 +3454,7 @@ async function showLandingPage() {
         a.append(mono, document.createTextNode(trip.name));
         list.appendChild(a);
       }
+      Motion.enter('#trips-list .trip-card');
     }
   } catch {
     document.getElementById('trips-list').innerHTML = '<p class="no-trips">Could not load trips.</p>';
