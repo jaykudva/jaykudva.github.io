@@ -2623,11 +2623,36 @@ toggleUs.addEventListener('click', () => {
 
 // ── Header controls ───────────────────────────────────────────────────────────
 
+let renameTimer = null;
 tripNameEl.addEventListener('input', () => {
   state.tripName = tripNameEl.value;
   document.title = (state.tripName || 'My Trip') + ' — Trip Planner';
   save();
+  clearTimeout(renameTimer);
+  renameTimer = setTimeout(renameOnList, 800);
 });
+// Leaving the field (including by heading back to the list) sends it right away.
+tripNameEl.addEventListener('change', () => {
+  renameOnList();
+  if (!tripNameEl.value.trim()) showTripName();
+});
+tripNameEl.addEventListener('keydown', e => { if (e.key === 'Enter') tripNameEl.blur(); });
+
+// The trips list keeps its own copy of the name; keep it in step.
+async function renameOnList() {
+  clearTimeout(renameTimer);
+  const name = tripNameEl.value.trim();
+  if (!name || name === listName) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/trips/${encodeURIComponent(tripId)}`, {
+      method: 'PATCH', headers: apiHeaders(), body: JSON.stringify({ name }), keepalive: true,
+    });
+    if (!res.ok) throw new Error(res.status);
+    listName = name;
+  } catch {
+    toast('Couldn’t rename the trip on your list.', { action: 'Retry', onAction: renameOnList });
+  }
+}
 
 startDateEl.addEventListener('change', () => {
   state.startDate = startDateEl.value;
@@ -3533,8 +3558,9 @@ async function showLandingPage() {
 let listName = '';
 function showTripName() {
   const own = state.tripName !== 'My Trip' && state.tripName;
-  tripNameEl.value = own || listName || 'My Trip';
-  document.title   = `${tripNameEl.value} — Trip Planner`;
+  const name = own || listName || 'My Trip';
+  if (document.activeElement !== tripNameEl) tripNameEl.value = name;
+  document.title = `${name} — Trip Planner`;
 }
 async function loadListName() {
   try {

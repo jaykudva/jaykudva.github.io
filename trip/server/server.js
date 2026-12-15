@@ -575,6 +575,19 @@ app.put('/api/state', requirePassword, async (req, res) => {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// PATCH /api/trips/:id  { name }  — the name shown on the trips list
+app.patch('/api/trips/:id', requirePassword, async (req, res) => {
+  if (req.params.id !== req.tripId) return res.status(403).json({ error: 'Wrong trip' });
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (!name || name.length > 80) return res.status(400).json({ error: 'Name must be 1 to 80 characters' });
+
+  const sb = getSupabase();
+  if (!sb) return res.json({ ok: true });
+  const { error } = await sb.from('trips').update({ name }).eq('id', req.tripId);
+  if (error) return res.status(500).json({ error: error.message });
+  res.json({ ok: true });
+});
+
 // GET /api/meet — everyone's answers for this trip
 app.get('/api/meet', requirePassword, async (req, res) => {
   const sb = getSupabase();
