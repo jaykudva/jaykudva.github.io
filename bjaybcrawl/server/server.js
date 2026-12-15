@@ -13,7 +13,8 @@ app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);
     const allowed = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-      || (process.env.ALLOWED_ORIGIN && origin === process.env.ALLOWED_ORIGIN);
+      || (process.env.ALLOWED_ORIGIN && origin === process.env.ALLOWED_ORIGIN)
+      || /^https:\/\/(www\.)?jaykudva\.me$/.test(origin);
     cb(allowed ? null : new Error('CORS blocked'), allowed);
   },
 }));
