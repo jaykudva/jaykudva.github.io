@@ -612,6 +612,19 @@ app.put('/api/meet/:personId', requirePassword, async (req, res) => {
   res.json({ ok: true });
 });
 
+// GET /api/health — touches the database. A daily Vercel cron calls this so the
+// free Supabase project doesn't get paused for inactivity (see vercel.json).
+app.get('/api/health', async (req, res) => {
+  const sb = getSupabase();
+  if (!sb) return res.status(500).json({ ok: false });
+
+  const results = await Promise.all(['trips', 'trip_state', 'route_cache'].map(table =>
+    sb.from(table).select('*', { count: 'exact', head: true })
+  ));
+  const ok = results.every(r => !r.error);
+  res.status(ok ? 200 : 502).json({ ok });
+});
+
 // Export for Vercel serverless; also listen directly when run via `node server.js`
 module.exports = app;
 if (require.main === module) {
