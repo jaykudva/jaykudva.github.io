@@ -656,8 +656,7 @@ function updateColumnWidths() {
 // ── Render ────────────────────────────────────────────────────────────────────
 
 function render() {
-  document.title    = (state.tripName || 'My Trip') + ' — Trip Planner';
-  tripNameEl.value  = state.tripName || '';
+  showTripName();
   startDateEl.value = state.startDate || '';
   endDateEl.value   = state.endDate || '';
 
@@ -2113,14 +2112,14 @@ function renderMap() {
   eventsWithCoords.forEach((evt, idx) => {
     const color  = CAT_COLOR[evt.category] || CAT_COLOR.other;
     const num    = idx + 1;
-    const icon   = L.divIcon({
+    const pinIcon = L.divIcon({
       html: `<div style="width:26px;height:26px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff">${num}</div>`,
       className: '',
       iconSize:   [26, 26],
       iconAnchor: [13, 13],
       popupAnchor:[0, -16],
     });
-    const marker = L.marker([evt.location.lat, evt.location.lng], { icon });
+    const marker = L.marker([evt.location.lat, evt.location.lng], { icon: pinIcon });
 
     const dayLbl  = evt.day != null ? getDayLabel(evt.day) : null;
     const dayStr  = dayLbl ? `Day ${dayLbl.num} · ${dayLbl.dow} ${dayLbl.date}` : 'Unscheduled';
@@ -2158,14 +2157,14 @@ function renderMap() {
       pts.push({ airport: f.arrival, label: `Arrives ${f.arrival.iata}` });
 
     pts.forEach(({ airport, label }) => {
-      const icon = L.divIcon({
+      const planeIcon = L.divIcon({
         html: `<div style="width:28px;height:28px;border-radius:50%;background:#475569;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff">${icon('plane', 14)}</div>`,
         className: '',
         iconSize:   [28, 28],
         iconAnchor: [14, 14],
         popupAnchor:[0, -17],
       });
-      const m = L.marker([airport.lat, airport.lng], { icon });
+      const m = L.marker([airport.lat, airport.lng], { icon: planeIcon });
       m.isAirport = true;
       const dayLbl = fDay != null ? getDayLabel(fDay) : null;
       const dayStr = dayLbl ? `Day ${dayLbl.num} · ${dayLbl.dow} ${dayLbl.date}` : '';
@@ -3529,9 +3528,26 @@ async function showLandingPage() {
   });
 }
 
+// The name given on the list page. The header uses it until someone renames the
+// trip from inside (new trips start with the placeholder "My Trip").
+let listName = '';
+function showTripName() {
+  const own = state.tripName !== 'My Trip' && state.tripName;
+  tripNameEl.value = own || listName || 'My Trip';
+  document.title   = `${tripNameEl.value} — Trip Planner`;
+}
+async function loadListName() {
+  try {
+    const { trips } = await (await fetch(`${API_BASE}/api/trips`)).json();
+    listName = trips.find(t => t.id === tripId)?.name || '';
+    showTripName();
+  } catch { /* offline: keep what the trip itself says */ }
+}
+
 // First paint after the password is accepted. New trips (no dates yet) start at
 // "Where"; everything else opens on the plan.
 function enterTrip() {
+  loadListName();
   updateHomeButton();
   updateDestinationButton();
   Meet.load();
