@@ -15,8 +15,15 @@ const Meet = (() => {
   ];
   const USA = 'United States of America';
   const MONTHS_AHEAD = 12;
+  // How someone feels about a place. Unmarked places mean "no opinion yet".
+  const FEELINGS = [
+    { id: 'love', label: 'Love to',    color: '--cat-activity' },
+    { id: 'open', label: 'Fine by me', color: '--accent' },
+    { id: 'no',   label: 'Rather not', color: '--danger' },
+  ];
 
-  let prefs = {};          // personId → { places: [], dates: [], daysOff: null }
+  let prefs = {};          // personId → { places: {key: feeling}, dates: [], daysOff: null }
+  let brush = 'love';      // the feeling a globe click applies
   let active = null;       // 'where' | 'when' | null
   let scope = 'mine';      // 'mine' | 'all'
   let dirtyId = null;      // person whose edits haven't reached the server yet
@@ -27,9 +34,11 @@ const Meet = (() => {
 
   const meKey = () => `trip-me-${tripId}`;
   const me = () => (state.people || []).find(p => p.id === localStorage.getItem(meKey())) || null;
-  const blank = () => ({ places: [], dates: [], daysOff: null });
+  const blank = () => ({ places: {}, dates: [], daysOff: null });
+  // Early answers were a plain list of places; read those as "love".
+  const asFeelings = places => Array.isArray(places) ? Object.fromEntries(places.map(k => [k, 'love'])) : places || {};
   const mine = () => (me() && (prefs[me().id] ||= blank())) || blank();
-  const answered = field => (state.people || []).filter(p => prefs[p.id]?.[field]?.length);
+  const answered = field => (state.people || []).filter(p => Object.keys(prefs[p.id]?.[field] || {}).length);
 
   async function load() {
     try {
@@ -38,7 +47,7 @@ const Meet = (() => {
       const data = await res.json();
       for (const row of data.prefs) {
         if (row.personId === dirtyId) continue; // ours is newer
-        prefs[row.personId] = { places: row.places, dates: row.dates, daysOff: row.daysOff };
+        prefs[row.personId] = { places: asFeelings(row.places), dates: row.dates, daysOff: row.daysOff };
       }
       if (active) render();
     } catch { /* offline — keep what we have */ }
@@ -219,6 +228,10 @@ const Meet = (() => {
         <aside class="meet-panel">
           <h2>Where should we meet?</h2>
           <div class="meet-who"></div>
+          <div>
+            <h3 class="meet-sub">Clicking a place marks it as</h3>
+            <div class="seg meet-brush"></div>
+          </div>
           <input class="field meet-search" list="place-list" placeholder="Search a country or US state" aria-label="Search a country or US state" />
           <datalist id="place-list"></datalist>
           <div class="meet-mine"></div>
@@ -227,6 +240,14 @@ const Meet = (() => {
         </aside>
       </div>`;
     scopeControl(view.querySelector('.globe-stage'));
+    const brushes = view.querySelector('.meet-brush');
+    FEELINGS.forEach(f => {
+      const btn = el('button', brush === f.id ? 'active' : '', f.label);
+      btn.dataset.brush = f.id;
+      btn.prepend(dot(f));
+      btn.addEventListener('click', () => { brush = f.id; scope = 'mine'; render(); });
+      brushes.appendChild(btn);
+    });
     view.querySelector('.meet-next').addEventListener('click', () => setTab('when'));
 
     const search = view.querySelector('.meet-search');
@@ -235,7 +256,8 @@ const Meet = (() => {
       const hit = [...(geo?.labels || [])].find(([label]) => label.toLowerCase() === text);
       if (!hit || needMe()) return;
       search.value = '';
-      if (!mine().places.includes(hit[1])) togglePlace(hit[1]);
+      scope = 'mine';
+      mark(hit[1], brush);
       flyTo(hit[1]);
     });
 
@@ -256,49 +278,68 @@ const Meet = (() => {
     });
   }
 
-  function togglePlace(key) {
+  const dot = feeling => {
+    const node = el('span', 'who-dot');
+    node.style.background = `var(${feeling.color})`;
+    return node;
+  };
+
+  // Set how I feel about a place; null clears it.
+  function mark(key, feeling) {
     if (needMe()) return;
     const places = mine().places;
-    const at = places.indexOf(key);
-    if (at === -1) places.push(key); else places.splice(at, 1);
+    if (feeling) places[key] = feeling; else delete places[key];
     queueSave();
     render();
   }
 
+  // place → { love: [people], open: [people], no: [people] }
   function votes() {
     const map = new Map();
-    answered('places').forEach(person => prefs[person.id].places.forEach(key => {
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(person);
+    answered('places').forEach(person => Object.entries(prefs[person.id].places).forEach(([key, feeling]) => {
+      if (!map.has(key)) map.set(key, { love: [], open: [], no: [] });
+      map.get(key)[feeling]?.push(person);
     }));
     return map;
   }
 
   function renderWherePanel(view) {
     renderWho(view.querySelector('.meet-who'));
+    const brushes = view.querySelector('.meet-brush');
+    brushes.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.brush === brush));
+    moveSegThumb(brushes);
 
     const mineHost = view.querySelector('.meet-mine');
     mineHost.innerHTML = '';
     const places = mine().places;
-    if (me()) {
-      mineHost.appendChild(el('h3', 'meet-sub', places.length ? 'Your places' : 'Click the globe to add places.'));
+    if (me() && !Object.keys(places).length) {
+      mineHost.appendChild(el('p', 'meet-hint', 'Click the globe to mark places. Click one again to clear it.'));
+    }
+    FEELINGS.forEach(feeling => {
+      const keys = Object.keys(places).filter(k => places[k] === feeling.id);
+      if (!me() || !keys.length) return;
+      const heading = el('h3', 'meet-sub', feeling.label);
+      heading.prepend(dot(feeling));
       const wrap = el('div', 'people-chips');
-      places.forEach(key => {
+      keys.forEach(key => {
         const chip = el('button', 'chip-btn', placeLabel(key));
         chip.insertAdjacentHTML('beforeend', icon('close', 13));
-        chip.setAttribute('aria-label', `Remove ${placeLabel(key)}`);
-        chip.addEventListener('click', () => togglePlace(key));
+        chip.setAttribute('aria-label', `Clear ${placeLabel(key)}`);
+        chip.addEventListener('click', () => mark(key, null));
         wrap.appendChild(chip);
       });
-      mineHost.appendChild(wrap);
-    }
+      mineHost.append(heading, wrap);
+    });
 
     const results = view.querySelector('.meet-results');
     results.innerHTML = '';
-    const ranked = [...votes()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, 8);
-    if (!ranked.length) return;
-    results.appendChild(el('h3', 'meet-sub', 'Most wanted'));
-    ranked.forEach(([key, people]) => {
+    const tally = [...votes()];
+    // Anyone's "rather not" takes a place out of the running.
+    const ranked = tally.filter(([, v]) => !v.no.length)
+      .sort(([a, x], [b, y]) => y.love.length - x.love.length || y.open.length - x.open.length || a.localeCompare(b))
+      .slice(0, 8);
+    if (ranked.length) results.appendChild(el('h3', 'meet-sub', 'Front runners'));
+    ranked.forEach(([key, v]) => {
       const row = el('div', 'meet-row');
       const name = el('button', 'meet-row-main', placeLabel(key));
       name.title = 'Show on the globe';
@@ -310,7 +351,18 @@ const Meet = (() => {
         document.getElementById('dest-label').value = placeLabel(key);
         document.getElementById('dest-address').value = placeLabel(key);
       });
-      row.append(name, faces(people), use);
+      const count = [v.love.length && `${v.love.length} love`, v.open.length && `${v.open.length} fine`].filter(Boolean).join(', ');
+      row.append(name, el('span', 'meet-hint', count), faces([...v.love, ...v.open]), use);
+      results.appendChild(row);
+    });
+    const out = tally.filter(([, v]) => v.no.length);
+    if (!out.length) return;
+    results.appendChild(el('h3', 'meet-sub', 'Ruled out'));
+    out.forEach(([key, v]) => {
+      const row = el('div', 'meet-row meet-row-out');
+      const name = el('button', 'meet-row-main', placeLabel(key));
+      name.addEventListener('click', () => flyTo(key));
+      row.append(name, el('span', 'meet-hint', 'rather not:'), faces(v.no));
       results.appendChild(row);
     });
   }
@@ -352,13 +404,17 @@ const Meet = (() => {
 
     const tally = votes();
     const voters = answered('places').length;
-    const person = me();
+    const colorOf = id => token(FEELINGS.find(f => f.id === id).color);
+    const places = me() ? mine().places : {};
+    // Mine: my three colours. Everyone: any "rather not" wins, then how much love.
     const paint = key => {
-      if (scope === 'mine') return person && mine().places.includes(key) ? [person.color, 1] : null;
-      const count = tally.get(key)?.length;
-      if (!count) return null;
-      if (voters > 1 && count === voters) return [token('--cat-activity'), 1]; // everyone
-      return [token('--accent'), 0.3 + 0.7 * (count / Math.max(voters, 1))];
+      if (scope === 'mine') return places[key] ? [colorOf(places[key]), 0.92] : null;
+      const v = tally.get(key);
+      if (!v) return null;
+      const share = n => 0.3 + 0.65 * (n / Math.max(voters, 1));
+      if (v.no.length) return [colorOf('no'), share(v.no.length)];
+      if (v.love.length) return [colorOf('love'), share(v.love.length)];
+      return [colorOf('open'), share(v.open.length)];
     };
 
     const land = dark ? '#33363f' : '#ffffff';
@@ -476,7 +532,7 @@ const Meet = (() => {
       if (e.type === 'pointercancel') { queueDraw(); return; }
       if (moved < 6) {
         const key = placeAt(e.offsetX, e.offsetY);
-        if (key) { scope = 'mine'; togglePlace(key); }
+        if (key) { scope = 'mine'; mark(key, mine().places[key] === brush ? null : brush); }
         return;
       }
       // flick: keep turning, decaying — unless the pointer paused before lifting

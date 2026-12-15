@@ -590,7 +590,7 @@ app.get('/api/meet', requirePassword, async (req, res) => {
   });
 });
 
-// PUT /api/meet/:personId  { places: string[], dates: "YYYY-MM-DD"[], daysOff: int|null }
+// PUT /api/meet/:personId  { places: {name: "love"|"open"|"no"}, dates: "YYYY-MM-DD"[], daysOff: int|null }
 app.put('/api/meet/:personId', requirePassword, async (req, res) => {
   const sb = getSupabase();
   if (!sb) return res.status(500).json({ error: 'Database not configured' });
@@ -599,7 +599,8 @@ app.put('/api/meet/:personId', requirePassword, async (req, res) => {
   const { places, dates, daysOff } = req.body || {};
   const valid =
     personId.length <= 64 &&
-    Array.isArray(places) && places.length <= 300 && places.every(p => typeof p === 'string' && p.length <= 80) &&
+    places && typeof places === 'object' && !Array.isArray(places) && Object.keys(places).length <= 300 &&
+    Object.entries(places).every(([name, feeling]) => name.length <= 80 && ['love', 'open', 'no'].includes(feeling)) &&
     Array.isArray(dates) && dates.length <= 800 && dates.every(d => DATE_RE.test(d)) &&
     (daysOff === null || (Number.isInteger(daysOff) && daysOff >= 0 && daysOff <= 60));
   if (!valid) return res.status(400).json({ error: 'Invalid preferences' });
