@@ -151,6 +151,7 @@ const Meet = (() => {
     scope = id ? 'mine' : 'all';
     brush = 'love'; // each person starts on the positive choice
     render();
+    Motion.pop(`#${active}-view .meet-who .person-chip.selected`);
   }
 
   // Block edits until we know whose they are.
@@ -302,6 +303,7 @@ const Meet = (() => {
     if (feeling) places[key] = feeling; else delete places[key];
     queueSave();
     render();
+    if (feeling) Motion.pop(`.meet-mine [data-key="${CSS.escape(key)}"]`);
   }
 
   // place → { love: [people], open: [people], no: [people] }
@@ -334,6 +336,7 @@ const Meet = (() => {
       const wrap = el('div', 'people-chips');
       keys.forEach(key => {
         const chip = el('button', 'chip-btn', placeLabel(key));
+        chip.dataset.key = key;
         chip.insertAdjacentHTML('beforeend', icon('close', 13));
         chip.setAttribute('aria-label', `Clear ${placeLabel(key)}`);
         chip.addEventListener('click', () => mark(key, null));
@@ -633,6 +636,7 @@ const Meet = (() => {
     scope = 'mine';
     queueSave();
     render();
+    Motion.pop(dates.map(d => document.querySelector(`#when-view .day[data-date="${d}"]`)).filter(Boolean));
   }
 
   const toggleDates = dates => setDates(dates, !dates.every(d => mine().dates.includes(d)));
@@ -651,7 +655,10 @@ const Meet = (() => {
               <button class="btn-icon month-next" data-move="1" aria-label="Next month"><span data-icon="back"></span></button>
             </header>
             <div class="weeks"></div>
-            <button class="chip-btn month-all"></button>
+            <footer class="month-foot">
+              <span class="meet-hint month-hint"></span>
+              <button class="chip-btn month-all"></button>
+            </footer>
           </section>
           <div class="month-strip" aria-label="Jump to a month"></div>
         </div>
@@ -661,7 +668,7 @@ const Meet = (() => {
           <h3 class="meet-sub">Days you can take off</h3>
           <div class="stepper">
             <button class="btn-icon" data-step="-1" aria-label="One day fewer">−</button>
-            <input type="number" min="0" max="60" inputmode="numeric" placeholder="–" aria-label="Days you can take off" />
+            <label><input type="number" min="0" max="60" inputmode="numeric" placeholder="–" aria-label="Days you can take off" />work days</label>
             <button class="btn-icon" data-step="1" aria-label="One day more">+</button>
           </div>
           <div class="meet-results"></div>
@@ -684,6 +691,7 @@ const Meet = (() => {
     view.querySelectorAll('[data-step]').forEach(btn => btn.addEventListener('click', () => {
       const current = mine().daysOff;
       setDaysOff(current == null ? 5 : Math.max(0, Math.min(60, current + Number(btn.dataset.step))));
+      if (me()) Motion.roll(view.querySelector('.stepper input'), -Number(btn.dataset.step));
     }));
 
     view.querySelectorAll('[data-move]').forEach(btn => btn.addEventListener('click', () => {
@@ -695,7 +703,7 @@ const Meet = (() => {
     const strip = view.querySelector('.month-strip');
     monthList().forEach((month, i) => {
       const tile = el('button', 'month-tile', month.first.toLocaleDateString('en-US', { month: 'short' }));
-      tile.appendChild(el('span', 'month-meter'));
+      tile.appendChild(el('small'));
       tile.addEventListener('click', () => { viewMonth = i; render(); });
       strip.appendChild(tile);
     });
@@ -705,11 +713,13 @@ const Meet = (() => {
   // The grid for one month; rebuilt only when the month changes.
   function drawMonth(view, month) {
     const weeks = view.querySelector('.weeks');
-    if (weeks.dataset.month === month.all[0]) return;
+    const before = weeks.dataset.month;
+    if (before === month.all[0]) return;
     weeks.dataset.month = month.all[0];
     weeks.innerHTML = '';
     weeks.appendChild(el('span'));
-    'SMTWTFS'.split('').forEach(d => weeks.appendChild(el('span', 'dow', d)));
+    'SMTWTFS'.split('').forEach((d, i) => weeks.appendChild(el('span', `dow${i % 6 ? '' : ' weekend'}`, d)));
+    const today = iso(new Date());
     const cells = Array(month.first.getDay()).fill(null).concat(month.all);
     for (let i = 0; i < cells.length; i += 7) {
       const week = cells.slice(i, i + 7);
@@ -723,12 +733,35 @@ const Meet = (() => {
       for (let c = 0; c < 7; c++) {
         const date = week[c];
         if (!date) { weeks.appendChild(el('span')); continue; }
-        const day = el('button', 'day', String(Number(date.slice(8))));
+        const day = el('button', `day${c % 6 ? '' : ' weekend'}${date === today ? ' today' : ''}`);
         day.dataset.date = date;
         day.disabled = !month.open.includes(date);
+        day.append(el('span', '', String(Number(date.slice(8)))), el('span', 'day-dots'));
         weeks.appendChild(day);
       }
     }
+    const name = view.querySelector('.month-name');
+    name.textContent = month.first.toLocaleDateString('en-US', { month: 'long' });
+    name.append(' ', el('span', 'month-year', String(month.first.getFullYear())));
+    if (before) {
+      const direction = month.all[0] > before ? 1 : -1;
+      Motion.roll(name, direction);
+      Motion.sweep(weeks.querySelectorAll('.day'), direction);
+    }
+  }
+
+  // Jump to a window's month and make its days hop.
+  function showOnCalendar({ start, end }) {
+    viewMonth = Math.max(0, monthList().findIndex(m => m.all.includes(start)));
+    render();
+    document.querySelectorAll('#when-view .day').forEach(day => {
+      if (day.dataset.date < start || day.dataset.date > end) return;
+      day.classList.remove('shown');
+      void day.offsetWidth; // restart the animation if it is already running
+      day.classList.add('shown');
+      day.addEventListener('animationend', () => day.classList.remove('shown'), { once: true });
+    });
+    document.querySelector('#when-view .month-card').scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   }
 
   // Mouse/pen: drag across days to paint. Touch and keyboard: click toggles, so
@@ -779,32 +812,52 @@ const Meet = (() => {
     const index = viewMonth ?? 0;
     const month = months[index];
     drawMonth(view, month);
-    view.querySelector('.month-name').textContent = month.first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     view.querySelector('[data-move="-1"]').disabled = index === 0;
     view.querySelector('[data-move="1"]').disabled = index === MONTHS_AHEAD - 1;
     const whole = month.open.every(d => own.has(d));
     view.querySelector('.month-all').textContent = whole && !group ? 'Clear this month' : 'I’m free all month';
+    view.querySelector('.month-hint').textContent = group
+      ? (people.length ? 'Dots show who’s free. Green means everyone.' : 'No dates marked yet.')
+      : 'Tap days, or drag across them. Weekends cost no time off.';
+
+    const freeOn = date => people.filter(p => prefs[p.id].dates.includes(date));
+    // a filled tile: mine when I've marked it, the group's when everyone is free
+    const filled = date => group ? people.length > 1 && freeOn(date).length === people.length : own.has(date);
+    const step = (date, n) => { const d = parseLocalDate(date); d.setDate(d.getDate() + n); return iso(d); };
 
     view.querySelectorAll('.day').forEach(day => {
       const date = day.dataset.date;
-      const free = people.filter(p => prefs[p.id].dates.includes(date));
-      const isMine = !group && own.has(date);
+      const free = freeOn(date);
+      const isFilled = !day.disabled && filled(date);
+      const dow = parseLocalDate(date).getDay();
+      const joins = other => isFilled && other.slice(0, 7) === date.slice(0, 7) && filled(other) && month.open.includes(other);
+      day.classList.toggle('on', !group && isFilled);
+      day.classList.toggle('full', group && isFilled);
+      day.classList.toggle('join-prev', dow !== 0 && joins(step(date, -1)));
+      day.classList.toggle('join-next', dow !== 6 && joins(step(date, 1)));
+      day.style.setProperty('--on', group ? 'var(--cat-activity)' : person?.color || 'var(--accent)');
       const heat = group && free.length ? free.length / people.length : 0;
-      day.classList.toggle('on', isMine);
-      day.classList.toggle('full', heat === 1 && people.length > 1);
-      day.style.setProperty('--on', person?.color || 'var(--accent)');
-      day.style.setProperty('--heat', heat === 1 ? '100%' : heat ? `${Math.round(18 + heat * 60)}%` : '0%');
       day.classList.toggle('heat', heat > 0);
+      day.classList.toggle('strong', heat >= 0.6);
+      day.style.setProperty('--heat', `${Math.round(18 + heat * 72)}%`);
+      const dots = day.querySelector('.day-dots');
+      dots.innerHTML = '';
+      if (group) {
+        free.slice(0, 5).forEach(p => { dots.appendChild(el('i')).style.background = p.color; });
+        if (free.length > 5) dots.append(`+${free.length - 5}`);
+      }
       day.title = group && free.length ? `Free: ${free.map(p => p.name).join(', ')}` : '';
-      day.setAttribute('aria-pressed', String(isMine));
+      day.setAttribute('aria-pressed', String(!group && isFilled));
     });
 
-    // Strip: a meter per month shows how much of it is free (mine, or the group's average).
+    // Strip: each month fills up with how free it is, and says how many days.
     view.querySelectorAll('.month-tile').forEach((tile, i) => {
       const open = months[i].open;
+      const count = open.filter(filled).length;
       const share = group
-        ? people.reduce((sum, p) => sum + open.filter(d => prefs[p.id].dates.includes(d)).length, 0) / Math.max(1, open.length * people.length)
-        : open.filter(d => own.has(d)).length / Math.max(1, open.length);
+        ? open.reduce((sum, d) => sum + freeOn(d).length, 0) / Math.max(1, open.length * people.length)
+        : count / Math.max(1, open.length);
+      tile.querySelector('small').textContent = count ? `${count} ${group ? 'all free' : count === 1 ? 'day' : 'days'}` : '';
       tile.classList.toggle('active', i === index);
       tile.style.setProperty('--share', `${Math.round(share * 100)}%`);
     });
@@ -841,15 +894,19 @@ const Meet = (() => {
       results.appendChild(el('p', 'meet-hint', 'No stretch of two days or more fits yet.'));
       return;
     }
-    windows.forEach(w => {
-      const card = el('div', 'window-card');
+    windows.forEach((w, i) => {
+      const card = el('div', `window-card${i ? '' : ' best'}`);
       card.appendChild(el('strong', '', `${shortDate(w.start)} – ${shortDate(w.end)}`));
-      card.appendChild(el('span', 'meet-hint', `${w.length} days, ${w.weekdays} off work, ${w.who.length} of ${people.length} free`));
+      const tags = el('div', 'window-tags');
+      [`${w.length} days`, `${w.weekdays} off work`, `${w.who.length} of ${people.length} free`]
+        .forEach(text => tags.appendChild(el('span', '', text)));
       const bottom = el('div', 'window-foot');
-      const use = el('button', 'chip-btn', 'Use these dates');
+      const show = el('button', 'chip-btn', 'Show');
+      show.addEventListener('click', () => showOnCalendar(w));
+      const use = el('button', 'chip-btn window-use', 'Use these dates');
       use.addEventListener('click', () => useDates(w));
-      bottom.append(faces(w.who), use);
-      card.appendChild(bottom);
+      bottom.append(faces(w.who), show, use);
+      card.append(tags, bottom);
       results.appendChild(card);
     });
     results.appendChild(el('p', 'meet-hint', `Uses the smallest time-off answer (${Math.min(...budgets)}). Public holidays aren’t counted.`));
@@ -863,6 +920,7 @@ const Meet = (() => {
     state.events.forEach(e => { if (e.day != null && e.day > n) { e.day = null; e.hour = null; } });
     save();
     setTab('calendar');
+    Motion.confetti();
     toast(`Trip set to ${shortDate(start)} – ${shortDate(end)}`, {
       action: 'Undo',
       onAction: () => { Object.assign(state, before); save(); render_(); },
