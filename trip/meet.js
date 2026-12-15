@@ -84,7 +84,6 @@ const Meet = (() => {
     active = tab;
     scope = 'mine';
     clearInterval(pollTimer);
-    lastShowing = null;
     if (!tab) { stopSpin(); return; }
     load();
     pollTimer = setInterval(load, 15_000);
@@ -189,7 +188,6 @@ const Meet = (() => {
   let geoPromise = null;
   let canvas, ctx, projection, hover = null, zoom = 1, rotation = [95, -32, 0];
   let spinFrame = null, drawQueued = false;
-  let grow = 1, growFrame = null, lastShowing = null;
 
   const placeLabel = key => key.startsWith('US:') ? `${key.slice(3)}, US` : key;
 
@@ -394,63 +392,6 @@ const Meet = (() => {
     pendingDestLocation = { lat, lng, address: placeLabel(key) };
   }
 
-  // ── Leaders, raised off the globe ──────────────────────────────────────────
-
-  // Places someone would love and nobody has vetoed; each "love" adds one step.
-  function leaders() {
-    if (showing() !== 'all') return [];
-    const loved = [...votes()].filter(([, v]) => v.love.length && !v.no.length);
-    const top = Math.max(1, ...loved.map(([, v]) => v.love.length));
-    const step = Math.min(14, 48 / top) * Math.sqrt(zoom);
-    return loved
-      .map(([key, v]) => ({ key, feature: featureFor(key), count: v.love.length, height: v.love.length * step * grow }))
-      .filter(l => l.feature);
-  }
-
-  function drawLeaders(token) {
-    const facing = [-rotation[0], -rotation[1]];
-    const shown = leaders()
-      .map(l => ({ ...l, centre: d3.geoCentroid(l.feature) }))
-      // paint from the back of the screen forward so nearer blocks overlap farther ones
-      .sort((a, b) => projection(a.centre)[1] - projection(b.centre)[1]);
-    shown.forEach(({ feature, centre, count, height }) => {
-      const shape = new Path2D();
-      d3.geoPath(projection, shape)(feature);
-      const layer = (lift, color) => {
-        ctx.save(); ctx.translate(0, -lift);
-        ctx.fillStyle = color; ctx.fill(shape);
-        ctx.restore();
-      };
-      layer(-3, 'rgba(0,0,0,.16)'); // ground shadow
-      for (let lift = 0; lift < height; lift += 1) layer(lift, '#0c7a41');
-      layer(height, token('--cat-activity'));
-      ctx.save(); ctx.translate(0, -height);
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke(shape);
-      ctx.restore();
-      if (d3.geoDistance(centre, facing) > Math.PI / 2 - 0.15) return; // round the back
-      const [x, y] = projection(centre);
-      ctx.beginPath(); ctx.arc(x, y - height, 11, 0, 2 * Math.PI);
-      ctx.fillStyle = token('--text'); ctx.fill();
-      ctx.fillStyle = token('--bg');
-      ctx.font = '800 12px Figtree, system-ui, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(count), x, y - height + 0.5);
-    });
-  }
-
-  // Blocks rise from the surface each time the group view appears.
-  function raise() {
-    cancelAnimationFrame(growFrame);
-    const start = performance.now();
-    const step = now => {
-      const t = Math.min(1, (now - start) / 700);
-      grow = 1 - Math.pow(1 - t, 4);
-      draw(false);
-      if (t < 1) growFrame = requestAnimationFrame(step);
-    };
-    growFrame = requestAnimationFrame(step);
-  }
-
   // ── Globe drawing and gestures ─────────────────────────────────────────────
 
   function queueDraw(moving = false) {
@@ -517,13 +458,9 @@ const Meet = (() => {
     const hovered = hover && !moving && featureFor(hover);
     if (hovered) stroke(hovered, token('--text'), 1.6);
     stroke({ type: 'Sphere' }, border, 1.5);
-    drawLeaders(token);
   }
 
   function placeAt(x, y) {
-    // a raised block is drawn above its real position, so test it where it appears
-    const raised = leaders().reverse().find(l => d3.geoContains(l.feature, projection.invert([x, y + l.height])));
-    if (raised) return raised.key;
     const [cx, cy] = projection.translate();
     if (Math.hypot(x - cx, y - cy) > projection.scale()) return null; // off the globe
     const point = projection.invert([x, y]);
@@ -942,17 +879,8 @@ const Meet = (() => {
       (active === 'where' ? buildWhere : buildWhen)(view);
     }
     syncScope(view);
-    if (active === 'where') {
-      renderWherePanel(view);
-      const entering = showing() === 'all' && lastShowing !== 'all' && geo && projection;
-      if (geo && projection) lastShowing = showing();
-      if (!entering) { queueDraw(); return; }
-      const top = [...votes()].filter(([, v]) => v.love.length && !v.no.length)
-        .sort(([, a], [, b]) => b.love.length - a.love.length)[0];
-      grow = 0;
-      if (top) flyTo(top[0]);
-      raise();
-    } else renderWhen(view);
+    if (active === 'where') { renderWherePanel(view); queueDraw(); }
+    else renderWhen(view);
   }
 
   // app.js's render(), which this module's own render() shadows
