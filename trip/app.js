@@ -233,7 +233,7 @@ async function syncPoll() {
     const { state: remote, updatedAt } = await res.json();
     if (remote && updatedAt && updatedAt !== lastSyncedAt) {
       // Someone else saved — only accept if we're not mid-edit
-      if (!syncSaveTimer) {
+      if (!syncSaveTimer && !pointerBusy) {
         state = remote;
         migrateState();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -372,8 +372,9 @@ function getDayLabel(day) {
 
 function formatHour(h) {
   if (h > 24) return formatHour(h - 24);
-  const whole = Math.floor(h);
-  const mins  = (h % 1 >= 0.5) ? ':30' : '';
+  const total = Math.round(h * 60) % (24 * 60);
+  const whole = Math.floor(total / 60);
+  const mins  = total % 60 ? `:${String(total % 60).padStart(2, '0')}` : '';
   if (whole === 0)  return `12${mins} AM`;
   if (whole === 12) return `12${mins} PM`;
   return whole < 12 ? `${whole}${mins} AM` : `${whole - 12}${mins} PM`;
@@ -822,9 +823,7 @@ function makeDayCol(day) {
     col.appendChild(cell);
   });
 
-  col.addEventListener('dragover',  onDragOver);
-  col.addEventListener('dragleave', onDragLeave);
-  col.addEventListener('drop',      onDrop);
+  col.addEventListener('pointerdown', onColumnPointerDown);
 
   // Place events — only those with a time; day+no-time appear in the unscheduled bar
   // Events running past midnight are clipped here and continue on the next day.
@@ -968,7 +967,7 @@ function makeEventCard(evt, seg = null) {
   const isCont = !!seg?.isCont;
   const card = document.createElement('div');
   card.className  = `event-card cat-${evt.category}`;
-  card.draggable  = !isCont;
+  card.tabIndex   = 0;
   // Continuation segments are display-only: no data-id so drag/travel lookups skip them.
   if (isCont) card.classList.add('continuation');
   else        card.dataset.id = evt.id;
@@ -980,11 +979,6 @@ function makeEventCard(evt, seg = null) {
   } else if (/\[.+\]/.test(evt.title)) {
     card.classList.add('bracket-note');
   }
-
-  const editBtn = document.createElement('button');
-  editBtn.className   = 'event-edit-btn';
-  editBtn.textContent = '✎';
-  editBtn.addEventListener('click', e => { e.stopPropagation(); openModal(evt.id); });
 
   const isCompact = (evt.duration || 1) < 1;
 
@@ -1059,48 +1053,18 @@ function makeEventCard(evt, seg = null) {
     }
   }
 
-  const resizeHandle = document.createElement('div');
-  resizeHandle.className = 'resize-handle';
-  resizeHandle.addEventListener('mousedown', e => {
-    e.stopPropagation();
-    e.preventDefault();
-    const startY   = e.clientY;
-    const startDur = evt.duration || 1;
-    const hh       = getHourHeight();
-    document.body.style.cursor = 'ns-resize';
-    card.draggable = false;
-
-    function onMove(me) {
-      const deltaDur = (me.clientY - startY) / hh;
-      // Snap to nearest 0.5hr, minimum 0.5hr
-      const newDur = Math.max(0.5, Math.round((startDur + deltaDur) * 2) / 2);
-      evt.duration = Math.min(newDur, 24);
-      // Visible height stops at midnight; the remainder renders as a next-day continuation on release.
-      const visible = Math.min(evt.duration, 24 - evt.hour);
-      card.style.height = `calc(${visible} * var(--hour-height) - 4px)`;
-    }
-    function onUp() {
-      document.body.style.cursor = '';
-      card.draggable = true;
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup',   onUp);
-      save();
-      if (startDur + evt.hour > 24 || evt.duration + evt.hour > 24) render();
-      else renderTravelTimes();
-    }
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup',   onUp);
-  });
-
+  card.addEventListener('keydown', e => { if (e.key === 'Enter') openModal(evt.id); });
   if (isCont) {
-    card.append(editBtn, titleEl, meta);
+    card.addEventListener('click', () => openModal(evt.id));
+    card.append(titleEl, meta);
     return card;
   }
-  card.append(editBtn, titleEl, meta, resizeHandle);
-  card.addEventListener('dragstart', onDragStart);
-  card.addEventListener('dragend',   onDragEnd);
-  // Allow dropping onto occupied slots: pass dragover up to the day column.
-  card.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+  const resizeHandle = document.createElement('div');
+  resizeHandle.className = 'resize-handle';
+  resizeHandle.addEventListener('pointerdown', e => startResize(e, card, evt));
+  resizeHandle.addEventListener('click', e => e.stopPropagation());
+  card.append(titleEl, meta, resizeHandle);
+  makeDraggable(card, evt.id);
   return card;
 }
 
@@ -1112,8 +1076,8 @@ function renderUnscheduled() {
 
   if (unscheduled.length === 0) {
     const hint = document.createElement('span');
-    hint.style.cssText  = 'font-size:12px;color:var(--text-muted);opacity:0.4;';
-    hint.textContent    = 'No unscheduled events';
+    hint.className   = 'chip-tag';
+    hint.textContent = 'Drag events here to park them';
     pool.appendChild(hint);
     return;
   }
@@ -1145,110 +1109,239 @@ function renderUnscheduled() {
       chip.appendChild(tag);
     }
 
-    chip.addEventListener('dragstart', onDragStart);
-    chip.addEventListener('dragend',   onDragEnd);
-    chip.addEventListener('dblclick',  () => openModal(evt.id));
-    // Double-tap isn't a natural gesture on touch — a single tap edits on mobile.
-    if (isMobile()) chip.addEventListener('click', () => openModal(evt.id));
+    chip.addEventListener('keydown', e => { if (e.key === 'Enter') openModal(evt.id); });
+    makeDraggable(chip, evt.id);
     pool.appendChild(chip);
   });
 }
 
-// ── Drag & Drop ───────────────────────────────────────────────────────────────
+// ── Drag, resize and draw-to-create ──────────────────────────────────────────
+// All pointer events (no HTML5 drag and drop): the card lifts and follows the
+// pointer 1:1, a placeholder shows the snapped time, and release settles it.
 
-let drag = { id: null, placeholder: null, targetHour: null, targetDay: null };
+const SNAP = 0.25; // hours
+const snapHour = h => Math.round(h / SNAP) * SNAP;
+let pointerBusy = false;   // true mid-gesture, so sync polling doesn't redraw underneath
+let suppressClick = false; // swallows the click that follows a drag
 
-// Compute the snapped hour (0.5 increments) from a clientY position over a day column.
-function hourFromClientY(dayCol, clientY) {
-  const rect = dayCol.getBoundingClientRect();
-  const hh   = getHourHeight();
-  const relY = clientY - rect.top - getDayHeaderH();
-  const raw  = START_HOUR + relY / hh;
-  const snapped = Math.round(raw * 2) / 2; // snap to nearest 0.5 hr
-  return Math.max(START_HOUR, Math.min(END_HOUR - 0.5, snapped));
+function hourAtY(col, clientY) {
+  return START_HOUR + (clientY - col.getBoundingClientRect().top - getDayHeaderH()) / getHourHeight();
 }
 
-function onDragStart(e) {
-  drag.id = e.currentTarget.dataset.id;
-  e.currentTarget.classList.add('dragging');
-  e.dataTransfer.effectAllowed = 'move';
-  e.dataTransfer.setData('text/plain', drag.id);
-  drag.placeholder = document.createElement('div');
-  drag.placeholder.className = 'drop-placeholder';
-  // Defer pointer-events change — applying it synchronously during dragstart
-  // causes the browser to cancel the drag before it begins.
-  setTimeout(() => document.body.classList.add('is-dragging'), 0);
+function makePlaceholder() {
+  const el = document.createElement('div');
+  el.className = 'drop-placeholder';
+  return el;
 }
 
-function onDragEnd(e) {
-  e.currentTarget.classList.remove('dragging');
-  drag.placeholder?.remove();
-  drag.placeholder = null;
-  drag.targetHour  = null;
-  drag.targetDay   = null;
+function showPlaceholder(el, col, hour, duration) {
+  const shown = Math.min(duration, 24 - hour);
+  el.style.top    = `calc(var(--day-header-h) + ${hour - START_HOUR} * var(--hour-height))`;
+  el.style.height = `calc(${shown} * var(--hour-height) - 4px)`;
+  el.textContent  = `${formatHour(hour)} – ${formatHour(hour + duration)}`;
+  if (el.parentElement !== col) col.appendChild(el);
+}
+
+function endGesture() {
+  pointerBusy = false;
   document.body.classList.remove('is-dragging');
-  document.querySelectorAll('.pool-area.drag-over').forEach(c => c.classList.remove('drag-over'));
-  drag.id = null;
+  suppressClick = true;
+  setTimeout(() => { suppressClick = false; }, 0);
 }
 
-function onDragOver(e) {
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'move';
+// Cards and unscheduled chips. A click edits; a drag (or a long press on touch) moves.
+function makeDraggable(el, id) {
+  el.addEventListener('click', () => { if (!suppressClick) openModal(id); });
 
-  const dayCol = e.currentTarget; // now on the col, not the cell
-  if (!drag.placeholder) return;
+  el.addEventListener('pointerdown', down => {
+    if (down.button !== 0 || down.target.closest('.resize-handle')) return;
+    const touch = down.pointerType === 'touch';
+    const isChip = el.classList.contains('event-chip');
+    const origin = el.getBoundingClientRect();
+    const grabX = down.clientX - origin.left;
+    const grabY = down.clientY - origin.top;
+    let x = down.clientX, y = down.clientY;
+    let ghost = null, placeholder = null, target = null, holdTimer = null, frame = null;
 
-  const targetHour = hourFromClientY(dayCol, e.clientY);
-  drag.targetHour  = targetHour;
-  drag.targetDay   = parseInt(dayCol.dataset.day, 10);
+    const lift = () => {
+      pointerBusy = true;
+      document.body.classList.add('is-dragging');
+      ghost = el.cloneNode(true);
+      ghost.classList.add('drag-ghost');
+      Object.assign(ghost.style, {
+        left: origin.left + 'px', top: origin.top + 'px', right: 'auto',
+        width: origin.width + 'px', height: origin.height + 'px',
+        transform: 'scale(1.03)',
+      });
+      document.body.appendChild(ghost);
+      el.classList.add('dragging');
+      placeholder = makePlaceholder();
+      if (touch) navigator.vibrate?.(8);
+      place();
+      frame = requestAnimationFrame(autoScroll);
+    };
 
-  const evt    = state.events.find(ev => ev.id === drag.id);
-  const dur    = evt?.duration || 1;
-  const offset = targetHour - START_HOUR;
+    // Position the ghost and work out what's underneath it.
+    const place = () => {
+      ghost.style.left = x - grabX + 'px';
+      ghost.style.top  = y - grabY + 'px';
+      const under = document.elementFromPoint(x, y);
+      const col = under?.closest('.day-col');
+      const onPool = !!under?.closest('#unscheduled-bar');
+      pool.classList.toggle('drag-over', onPool);
+      target = null;
+      if (col) {
+        const evt = state.events.find(e => e.id === id);
+        const top = isChip ? y - 8 : y - grabY;
+        const hour = Math.max(START_HOUR, Math.min(24 - SNAP, snapHour(hourAtY(col, top))));
+        target = { day: Number(col.dataset.day), hour };
+        showPlaceholder(placeholder, col, hour, evt?.duration || 1);
+      } else {
+        placeholder.remove();
+        if (onPool) target = { day: null, hour: null };
+      }
+    };
 
-  drag.placeholder.style.top    = `calc(var(--day-header-h) + ${offset} * var(--hour-height))`;
-  drag.placeholder.style.height = `calc(${dur} * var(--hour-height) - 4px)`;
+    // Scroll the grid when the pointer rests near its top or bottom edge.
+    const autoScroll = () => {
+      const box = calScroll.getBoundingClientRect();
+      const top = box.top + getDayHeaderH();
+      const speed = y > box.bottom - 56 && y < box.bottom ? 9 : y < top + 40 && y > top - 24 ? -9 : 0;
+      if (speed) { calScroll.scrollTop += speed; place(); }
+      frame = requestAnimationFrame(autoScroll);
+    };
 
-  if (drag.placeholder.parentElement !== dayCol) {
-    drag.placeholder.remove();
-    dayCol.appendChild(drag.placeholder);
-  }
+    const move = e => {
+      x = e.clientX; y = e.clientY;
+      if (ghost) return place();
+      const far = Math.hypot(x - down.clientX, y - down.clientY);
+      if (touch) { if (far > 8) cleanup(); } // it's a scroll, not a drag
+      else if (far > 4) lift();
+    };
+
+    // Fly the ghost to where the card ends up, then swap the real one back in.
+    const settle = (rect, landed) => {
+      const g = ghost;
+      g.classList.add('settling');
+      Object.assign(g.style, {
+        left: rect.left + 'px', top: rect.top + 'px',
+        width: rect.width + 'px', height: rect.height + 'px', transform: 'none',
+      });
+      setTimeout(() => { g.remove(); landed(); }, 230);
+    };
+
+    const finish = commit => {
+      cleanup();
+      if (!ghost) return;
+      endGesture();
+      placeholder.remove();
+      pool.classList.remove('drag-over');
+      const evt = state.events.find(e => e.id === id);
+      if (!commit || !target || !evt) {
+        settle(origin, () => el.classList.remove('dragging'));
+        return;
+      }
+      evt.day = target.day;
+      if (target.hour != null) evt.hour = target.hour;
+      else evt.hour = null;
+      save();
+      render();
+      const next = document.querySelector(`.event-card[data-id="${id}"], .event-chip[data-id="${id}"]`);
+      if (!next) { ghost.remove(); return; }
+      next.style.visibility = 'hidden';
+      settle(next.getBoundingClientRect(), () => { next.style.visibility = ''; next.classList.add('landed'); });
+    };
+
+    const up     = () => finish(true);
+    const cancel = () => finish(false);
+    const key    = e => { if (e.key === 'Escape') cancel(); };
+    const block  = e => { if (ghost) e.preventDefault(); };
+
+    function cleanup() {
+      clearTimeout(holdTimer);
+      cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('touchmove', block);
+    }
+
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', key);
+    window.addEventListener('touchmove', block, { passive: false });
+    if (touch) holdTimer = setTimeout(lift, 280);
+    else down.preventDefault();
+  });
 }
 
-function onDragLeave(e) {
-  // Only clear if leaving the day column entirely
-  if (!e.currentTarget.contains(e.relatedTarget)) {
-    drag.placeholder?.remove();
-    drag.targetHour = null;
-    drag.targetDay  = null;
-  }
+function startResize(down, card, evt) {
+  if (down.button !== 0) return;
+  down.stopPropagation();
+  down.preventDefault();
+  const startY = down.clientY;
+  const startDur = evt.duration || 1;
+  const label = card.querySelector('.event-time-label');
+  pointerBusy = true;
+  document.body.classList.add('is-dragging');
+  document.body.style.cursor = 'ns-resize';
+
+  const move = e => {
+    const next = snapHour(startDur + (e.clientY - startY) / getHourHeight());
+    evt.duration = Math.min(24, Math.max(SNAP, next));
+    // Visible height stops at midnight; the rest shows as a next-day continuation on release.
+    card.style.height = `calc(${Math.min(evt.duration, 24 - evt.hour)} * var(--hour-height) - 4px)`;
+    if (label) label.textContent = `${formatHour(evt.hour)}–${formatHour(evt.hour + evt.duration)}`;
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    document.body.style.cursor = '';
+    endGesture();
+    save();
+    render();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
-function onDrop(e) {
-  e.preventDefault();
-  drag.placeholder?.remove();
-  drag.placeholder = null;
-  if (!drag.id || drag.targetHour == null) return;
+// Drag across empty slots to draw an event of that length (mouse and pen only).
+function onColumnPointerDown(down) {
+  if (down.button !== 0 || down.pointerType === 'touch' || !down.target.classList.contains('hour-cell')) return;
+  down.preventDefault();
+  const col = down.currentTarget;
+  const day = Number(col.dataset.day);
+  const anchor = Math.floor(hourAtY(col, down.clientY) * 2) / 2;
+  let range = null;
+  const placeholder = makePlaceholder();
 
-  const evt = state.events.find(ev => ev.id === drag.id);
-  if (!evt) return;
-  evt.day  = drag.targetDay;
-  evt.hour = drag.targetHour;
-  save();
-  render();
+  const move = e => {
+    if (!range && Math.abs(e.clientY - down.clientY) < 6) return;
+    pointerBusy = true;
+    document.body.classList.add('is-dragging');
+    const now = snapHour(hourAtY(col, e.clientY));
+    const from = Math.max(START_HOUR, Math.min(anchor, now));
+    const to = Math.min(24, Math.max(anchor + 0.5, now));
+    range = { hour: from, duration: to - from };
+    showPlaceholder(placeholder, col, range.hour, range.duration);
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    placeholder.remove();
+    if (!range) return; // plain click — onCellClick handles it
+    endGesture();
+    openModal(null, { day, ...range });
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
-
-pool.addEventListener('dragover', e => { e.preventDefault(); pool.classList.add('drag-over'); });
-pool.addEventListener('dragleave', e => { if (!pool.contains(e.relatedTarget)) pool.classList.remove('drag-over'); });
-pool.addEventListener('drop', e => {
-  e.preventDefault();
-  pool.classList.remove('drag-over');
-  if (!drag.id) return;
-  const evt = state.events.find(ev => ev.id === drag.id);
-  if (!evt) return;
-  evt.day = null; evt.hour = null;
-  save(); render();
-});
 
 // ── Travel times ─────────────────────────────────────────────────────────────
 
@@ -1792,7 +1885,7 @@ async function renderAgendaTravelTimes() {
 // ── Click empty cell ──────────────────────────────────────────────────────────
 
 function onCellClick(e) {
-  if (e.target !== e.currentTarget) return;
+  if (e.target !== e.currentTarget || suppressClick) return;
   openModal(null, { day: parseInt(e.currentTarget.dataset.day), hour: parseInt(e.currentTarget.dataset.hour) });
 }
 
@@ -2412,7 +2505,8 @@ function openModal(id = null, prefill = {}) {
     evtDay.value           = prefill.day != null ? prefill.day : '';
     evtTime.value          = prefill.hour != null ? hourToTimeStr(prefill.hour) : '';
     durationTouched        = false;
-    evtDuration.value      = DEFAULT_DURATION[evtCategory.value] ?? 1;
+    evtDuration.value      = prefill.duration ?? DEFAULT_DURATION[evtCategory.value] ?? 1;
+    durationTouched        = prefill.duration != null;
     evtPlace.value         = '';
     evtNotes.value         = '';
     evtRes.value           = '';
@@ -2474,8 +2568,14 @@ modalSave.addEventListener('click', () => {
 
 modalDelete.addEventListener('click', () => {
   if (!editingId) return;
-  state.events = state.events.filter(e => e.id !== editingId);
+  const index = state.events.findIndex(e => e.id === editingId);
+  if (index === -1) return;
+  const [removed] = state.events.splice(index, 1);
   save(); closeModal(); render();
+  toast(`Deleted “${removed.title}”`, {
+    action: 'Undo',
+    onAction: () => { state.events.splice(index, 0, removed); save(); render(); },
+  });
 });
 
 // ── Unscheduled bar toggle ────────────────────────────────────────────────────
@@ -3264,9 +3364,14 @@ fltSave.addEventListener('click', () => {
 
 fltDelete.addEventListener('click', () => {
   if (!fltEditingId) return;
+  const removed = (state.flights || []).find(f => f.id === fltEditingId);
   state.flights = (state.flights || []).filter(f => f.id !== fltEditingId);
   save();
   render();
+  if (removed) toast(`Removed flight ${removed.number}`, {
+    action: 'Undo',
+    onAction: () => { state.flights.push(removed); save(); render(); },
+  });
   flightModalOverlay.classList.add('hidden');
 });
 
