@@ -44,8 +44,8 @@
   --ease-sheet:  cubic-bezier(.32, .72, 0, 1);
   --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
 
-  --font-display: 'Lilita One', 'Bricolage Grotesque', ui-rounded, system-ui, sans-serif;
   --font-body:    'Bricolage Grotesque', ui-rounded, system-ui, sans-serif;
+  --font-display: var(--font-body); /* accent: the same family, set heavy */
 }
 
 body.dark {
@@ -844,13 +844,13 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 /* ── Character: display type, chunky controls, a little give ─────────────── */
 h1, h2, h3, .trip-name-input, .seg button, .btn-primary, .day-head-date, .trip-mono, .us-badge, .map-day-btn.active {
   font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: .005em;
+  font-weight: 800;
+  letter-spacing: -.015em;
 }
 h3 { font-size: 22px; }
 .trip-name-input { font-size: 26px; }
 .header-tabs { padding: 4px; }
-.header-tabs button { height: 34px; padding: 0 20px; font-size: 17px; }
+.header-tabs button { height: 34px; padding: 0 20px; font-size: 15px; font-weight: 700; }
 .header-tabs .seg-thumb, body.dark .header-tabs .seg-thumb { top: 4px; bottom: 4px; background: var(--text); box-shadow: none; }
 .header-tabs button.active { color: var(--bg); }
 .day-head-date { font-size: 20px; }
@@ -861,7 +861,7 @@ h3 { font-size: 22px; }
 .event-card { transition: box-shadow .18s ease, translate .3s var(--ease-spring), rotate .3s var(--ease-spring), opacity .18s ease; }
 
 /* A solid ledge under anything that commits to something; it sinks when pressed. */
-.btn-primary { position: relative; top: 0; font-size: 16px; box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 68%, #000); }
+.btn-primary { position: relative; top: 0; font-size: 15px; font-weight: 700; box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 68%, #000); }
 .btn-primary:active:not(:disabled) { top: 3px; box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 68%, #000); }
 .person-chip.selected, .person-chip.active { box-shadow: 0 3px 0 color-mix(in srgb, var(--chip-color, var(--accent)) 68%, #000); }
 .btn-icon { font-weight: 800; }
