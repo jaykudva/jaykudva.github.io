@@ -16,7 +16,7 @@ const FIXED_COL_W = 180;
 // Starting duration (hours) for a new event, by category — editable per event.
 const DEFAULT_DURATION = { activity: 2, food: 1.5, drinks: 1.5, shopping: 1.5, other: 1 }; // px for >7 days
 
-const CAT_COLOR    = { food: '#f97316', activity: '#22c55e', accommodation: '#3b82f6', transport: '#a855f7', other: '#64748b' };
+const CAT_COLOR    = { activity: '#16b364', food: '#ff8a1f', drinks: '#8b5cf6', shopping: '#ee4c8b', accommodation: '#1a86ff', transport: '#8b5cf6', other: '#7c8494' };
 const PERSON_COLORS = ['#f97316','#ec4899','#22c55e','#3b82f6','#a855f7','#eab308','#ef4444','#14b8a6','#f43f5e','#0ea5e9'];
 const CAT_LABEL    = { food: 'Food & Drink', activity: 'Activity', accommodation: 'Stay', transport: 'Transport', other: 'Other' };
 
@@ -314,7 +314,7 @@ let leafletMap   = null;
 let mapTileLayer = null;
 let mapMarkers   = [];
 let mapDayFilter = null;   // null = all, integer = specific day
-let isDark       = localStorage.getItem('trip-theme') !== 'light';
+let isDark       = localStorage.getItem('trip-theme') === 'dark';
 let agendaDay    = null;   // mobile agenda's selected day — lazily defaulted to "today" on first render
 
 const mobileMQ = window.matchMedia('(max-width: 640px)');
@@ -740,7 +740,7 @@ function makeStayBar(day) {
     while (day + run <= n && getStayForDay(day + run)?.key === stay.key) run++;
     const label = document.createElement('span');
     label.className = 'stay-label';
-    label.textContent = '🏠 ' + stayName(stay.home);
+    label.innerHTML = `${icon('home', 12)}<span>${escHtml(stayName(stay.home))}</span>`;
     label.style.width = `calc(${run * 100}% + ${(run - 1)}px)`;
     bar.appendChild(label);
     if (run > 1) bar.dataset.multi = '1';
@@ -783,6 +783,7 @@ function makeDayCol(day) {
   const col = document.createElement('div');
   col.className  = 'day-col';
   col.dataset.day = day;
+  if (getDayDate(day)?.toDateString() === new Date().toDateString()) col.classList.add('is-today');
 
   // Header
   const head = document.createElement('div');
@@ -797,7 +798,7 @@ function makeDayCol(day) {
 
   const homeBtn = document.createElement('button');
   homeBtn.className   = 'day-head-home' + (state.homeDays?.[String(day)]?.lat != null ? ' is-set' : '');
-  homeBtn.textContent = '🏠';
+  homeBtn.innerHTML = icon('home', 13);
   homeBtn.title       = state.homeDays?.[String(day)]?.lat != null ? 'Home changes on this day' : (getHomeForDay(day) ? 'Home carried over — click to change from this day' : 'Set home');
   homeBtn.addEventListener('click', e => { e.stopPropagation(); openHomeModal(day); });
   head.appendChild(homeBtn);
@@ -864,13 +865,13 @@ function makeDayCol(day) {
 
     // Overnight arrivals: the departure happened on a previous (possibly out-of-
     // range) day, so surface where/when it left from since the card alone can't show it.
-    let titleText = `✈ ${f.number}`;
+    let titleText = f.number;
     if (info.clampedStart && f.departure?.iata) {
       titleText += flightFromSuffix(f);
     }
 
     fcard.innerHTML = `
-      <div class="event-card-title">${escHtml(titleText)}</div>
+      <div class="event-card-title">${icon('plane', 13)}<span>${escHtml(titleText)}</span></div>
       <div class="event-card-meta">
         <span class="event-time-label">${f.departure.iata} → ${f.arrival.iata}</span>
       </div>
@@ -997,8 +998,8 @@ function makeEventCard(evt, seg = null) {
   // For compact cards: show pin inline in the title row, skip the meta entirely
   if (isCompact && evt.location?.lat != null) {
     const pin = document.createElement('span');
-    pin.style.cssText = 'font-size:10px;opacity:0.6;margin-left:4px;flex-shrink:0;';
-    pin.textContent   = '📍';
+    pin.className = 'pin-mark';
+    pin.innerHTML = icon('pin', 11);
     titleEl.appendChild(pin);
   }
 
@@ -1038,8 +1039,8 @@ function makeEventCard(evt, seg = null) {
 
     if (evt.location?.lat != null) {
       const pin = document.createElement('span');
-      pin.style.cssText = 'font-size:10px;opacity:0.6;';
-      pin.textContent   = '📍';
+      pin.className = 'pin-mark';
+      pin.innerHTML = icon('pin', 11);
       meta.appendChild(pin);
     }
 
@@ -1120,7 +1121,7 @@ function renderUnscheduled() {
   unscheduled.forEach(evt => {
     const chip = document.createElement('div');
     chip.className  = `event-chip${eventMatchesView(evt) ? '' : ' dimmed'}`;
-    chip.draggable  = true;
+    chip.tabIndex   = 0;
     chip.dataset.id = evt.id;
 
     const dot = document.createElement('span');
@@ -1133,13 +1134,13 @@ function renderUnscheduled() {
     if (evt.day != null) {
       const lbl = getDayLabel(evt.day);
       const tag = document.createElement('span');
-      tag.style.cssText = 'margin-left:5px;font-size:10px;opacity:0.55;';
+      tag.className = 'chip-tag';
       tag.textContent   = `${lbl.dow} ${lbl.date}`;
       chip.appendChild(tag);
     }
     if (evt.hour != null) {
       const tag = document.createElement('span');
-      tag.style.cssText = 'margin-left:5px;font-size:10px;opacity:0.55;';
+      tag.className = 'chip-tag';
       tag.textContent   = formatHour(evt.hour);
       chip.appendChild(tag);
     }
@@ -1426,8 +1427,8 @@ async function renderTravelTimes() {
       const showWalk = walkMin <= 25;
       const isWarn   = walkMin > 10;
       const label    = showWalk
-        ? `🚶 ${walkMin}m · 🚗 ${driveMin}m`
-        : `🚗 ${driveMin}m`;
+        ? `${icon('walk', 12)} ${walkMin}m · ${icon('car', 12)} ${driveMin}m`
+        : `${icon('car', 12)} ${driveMin}m`;
 
       const midOffset = aEndHour - START_HOUR;
 
@@ -1460,8 +1461,8 @@ async function renderTravelTimes() {
         const { driveMin, walkMin } = info;
         if (walkMin >= 1) {
           const label = walkMin <= 25
-            ? `🏠 → 🚶 ${walkMin}m · 🚗 ${driveMin}m`
-            : `🏠 → 🚗 ${driveMin}m`;
+            ? `${icon('home', 12)}→ ${icon('walk', 12)} ${walkMin}m · ${icon('car', 12)} ${driveMin}m`
+            : `${icon('home', 12)}→ ${icon('car', 12)} ${driveMin}m`;
           makeHomeTravelIndicator(col, `home-to-${evt.id}`, evt.hour - START_HOUR, label, walkMin > 10, evt.id);
         }
       }
@@ -1474,8 +1475,8 @@ async function renderTravelTimes() {
         const { driveMin, walkMin } = info;
         if (walkMin >= 1) {
           const label = walkMin <= 25
-            ? `🚶 ${walkMin}m · 🚗 ${driveMin}m → 🏠`
-            : `🚗 ${driveMin}m → 🏠`;
+            ? `${icon('walk', 12)} ${walkMin}m · ${icon('car', 12)} ${driveMin}m →${icon('home', 12)}`
+            : `${icon('car', 12)} ${driveMin}m →${icon('home', 12)}`;
           // Use ?? 1 (not || 1) so duration=0 for flight arrivals places the
           // indicator right at arrival time, not 1 hour later.
           const endOffset = evt.hour + (evt.duration ?? 1) - START_HOUR;
@@ -1526,7 +1527,7 @@ function makeAgendaGrayRow(text) {
 function makeAgendaEmptyRow() {
   const row = document.createElement('div');
   row.className = 'agenda-empty-row';
-  row.textContent = 'Nothing scheduled — tap ＋ to add something.';
+  row.textContent = 'Nothing scheduled yet. Tap + to add something.';
   return row;
 }
 
@@ -1577,8 +1578,8 @@ function makeAgendaEventRow(evt) {
   }
   if (evt.location?.lat != null) {
     const pin = document.createElement('span');
-    pin.style.cssText = 'font-size:11px;opacity:0.6;';
-    pin.textContent = '📍';
+    pin.className = 'pin-mark';
+    pin.innerHTML = icon('pin', 12);
     meta.appendChild(pin);
   }
   if (evt.placeInfo?.hours?.periods?.length && evt.day != null && state.startDate) {
@@ -1612,13 +1613,13 @@ function makeAgendaFlightRow(f, info) {
   const body = document.createElement('div');
   body.className = 'agenda-row-body';
 
-  let titleText = `✈ ${f.number}`;
+  let titleText = f.number;
   if (info.clampedStart && f.departure?.iata) {
     titleText += flightFromSuffix(f);
   }
   const titleRow = document.createElement('div');
   titleRow.className = 'agenda-row-title';
-  titleRow.textContent = titleText;
+  titleRow.innerHTML = `${icon('plane', 14)}<span>${escHtml(titleText)}</span>`;
   body.appendChild(titleRow);
 
   const meta = document.createElement('div');
@@ -1718,7 +1719,8 @@ function renderAgenda() {
   // ── Add-event FAB ──
   const fab = document.createElement('button');
   fab.className = 'agenda-fab';
-  fab.textContent = '＋';
+  fab.innerHTML = icon('plus', 24);
+  fab.setAttribute('aria-label', 'Add event');
   fab.title = 'Add event';
   fab.addEventListener('click', () => openModal(null, { day: agendaDay }));
   agendaView.appendChild(fab);
@@ -1762,7 +1764,7 @@ async function renderAgendaTravelTimes() {
     if (!info || info.walkMin < 1) continue;
     const rowA = list.querySelector(`[data-travel-id="${a.id}"]`);
     if (!rowA) continue;
-    const label = info.walkMin <= 25 ? `🚶 ${info.walkMin}m · 🚗 ${info.driveMin}m` : `🚗 ${info.driveMin}m`;
+    const label = info.walkMin <= 25 ? `${icon('walk', 12)} ${info.walkMin}m · ${icon('car', 12)} ${info.driveMin}m` : `${icon('car', 12)} ${info.driveMin}m`;
     rowA.insertAdjacentElement('afterend', makePillEl(info, '', label));
   }
 
@@ -1772,7 +1774,7 @@ async function renderAgendaTravelTimes() {
     if (!info || info.walkMin < 1) continue;
     const row = list.querySelector(`[data-travel-id="${evt.id}"]`);
     if (!row) continue;
-    const label = info.walkMin <= 25 ? `🏠 → 🚶 ${info.walkMin}m · 🚗 ${info.driveMin}m` : `🏠 → 🚗 ${info.driveMin}m`;
+    const label = info.walkMin <= 25 ? `${icon('home', 12)}→ ${icon('walk', 12)} ${info.walkMin}m · ${icon('car', 12)} ${info.driveMin}m` : `${icon('home', 12)}→ ${icon('car', 12)} ${info.driveMin}m`;
     row.insertAdjacentElement('beforebegin', makePillEl(info, 'agenda-travel-pill-home', label));
   }
 
@@ -1782,7 +1784,7 @@ async function renderAgendaTravelTimes() {
     if (!info || info.walkMin < 1) continue;
     const row = list.querySelector(`[data-travel-id="${evt.id}"]`);
     if (!row) continue;
-    const label = info.walkMin <= 25 ? `🚶 ${info.walkMin}m · 🚗 ${info.driveMin}m → 🏠` : `🚗 ${info.driveMin}m → 🏠`;
+    const label = info.walkMin <= 25 ? `${icon('walk', 12)} ${info.walkMin}m · ${icon('car', 12)} ${info.driveMin}m →${icon('home', 12)}` : `${icon('car', 12)} ${info.driveMin}m →${icon('home', 12)}`;
     row.insertAdjacentElement('afterend', makePillEl(info, 'agenda-travel-pill-home', label));
   }
 }
@@ -1810,6 +1812,12 @@ function renderFilterBar() {
     btn.className = `filter-btn${viewFilter === item.id ? ' active' : ''}`;
     btn.dataset.view = item.id;
     btn.textContent = item.name;
+    if (item.color) {
+      const dot = document.createElement('span');
+      dot.className = 'who-dot';
+      dot.style.background = item.color;
+      btn.prepend(dot);
+    }
     btn.addEventListener('click', () => {
       viewFilter = item.id;
       container.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b === btn));
@@ -1830,7 +1838,7 @@ function renderPeopleChips(containerId, selectedIds = [], selectedClass = 'selec
   if (!people.length) {
     const hint = document.createElement('span');
     hint.className = 'no-people-hint';
-    hint.textContent = 'No people added — use 👥 to add.';
+    hint.textContent = 'No people yet. Add them with the people button up top.';
     container.appendChild(hint);
     return;
   }
@@ -1853,6 +1861,7 @@ tabBtns.forEach(btn => {
   btn.addEventListener('click', () => {
     activeTab = btn.dataset.tab;
     tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+    moveSegThumb(btn.parentElement);
     calendarView.classList.toggle('hidden',     activeTab !== 'calendar');
     mapView.classList.toggle('hidden',          activeTab !== 'map');
     mapLegend.classList.toggle('hidden',        activeTab !== 'map');
@@ -1947,10 +1956,10 @@ function renderMap() {
   const homeForMap = getHomeForDay(mapDayFilter ?? 1);
   if (homeForMap?.lat != null) {
     const homeIcon = L.divIcon({
-      html: '<div class="home-marker-icon">🏠</div>',
+      html: `<div class="home-marker-icon">${icon('home', 14)}</div>`,
       className: '',
-      iconSize:   [30, 30],
-      iconAnchor: [15, 15],
+      iconSize:   [32, 32],
+      iconAnchor: [16, 16],
       popupAnchor:[0, -18],
     });
     const hm = L.marker([homeForMap.lat, homeForMap.lng], { icon: homeIcon });
@@ -2019,13 +2028,13 @@ function renderMap() {
     // This keeps origin airports off the map since the trip isn't there.
     const pts = [];
     if (departing && f.departure?.lat != null)
-      pts.push({ airport: f.departure, label: `✈ Departs ${f.departure.iata}` });
+      pts.push({ airport: f.departure, label: `Departs ${f.departure.iata}` });
     else if (!departing && f.arrival?.lat != null)
-      pts.push({ airport: f.arrival, label: `✈ Arrives ${f.arrival.iata}` });
+      pts.push({ airport: f.arrival, label: `Arrives ${f.arrival.iata}` });
 
     pts.forEach(({ airport, label }) => {
       const icon = L.divIcon({
-        html: `<div style="width:28px;height:28px;border-radius:50%;background:#475569;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:13px">✈</div>`,
+        html: `<div style="width:28px;height:28px;border-radius:50%;background:#475569;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff">${icon('plane', 14)}</div>`,
         className: '',
         iconSize:   [28, 28],
         iconAnchor: [14, 14],
@@ -2273,7 +2282,7 @@ function renderPlaceInfoPanel() {
 
     const dayHoursText = info.hours.weekdayText[weekdayIdx] ?? '';
     const hoursOnly    = dayHoursText.replace(/^[^:]+:\s*/, '');
-    todayHoursHtml = `<div class="place-hours-day">🕐 ${escHtml(hoursOnly)}</div>`;
+    todayHoursHtml = `<div class="place-hours-day">${escHtml(hoursOnly)}</div>`;
 
     if (hourVal != null && info.hours.periods?.length) {
       const status = hoursStatusAt(info.hours.periods, dow, hourVal);
@@ -2317,7 +2326,7 @@ function renderPlaceInfoPanel() {
   `;
 }
 
-// Auto-trigger for Maps URLs pasted into the field; plain addresses require the 📍 button
+// Auto-trigger for Maps URLs pasted into the field; plain addresses require the pin button
 evtPlace.addEventListener('input', () => {
   const val = evtPlace.value.trim();
   if (isGoogleMapsUrl(val)) {
@@ -3245,7 +3254,7 @@ fltSave.addEventListener('click', () => {
       lng:   entry.arrival.lng ?? null,
     };
     updateDestinationButton();
-    setSyncStatus(`Destination set to ${state.destination.label} — tap 🌍 to change`, 'saved');
+    toast(`Destination set to ${state.destination.label}`, { action: 'Change', onAction: openDestinationModal });
   }
 
   save();
@@ -3269,8 +3278,8 @@ btnAddFlight.addEventListener('click', () => openFlightModal());
 // ── Theme ─────────────────────────────────────────────────────────────────────
 
 function applyTheme() {
-  document.body.classList.toggle('light', !isDark);
-  btnTheme.textContent = isDark ? '☀︎' : '☾';
+  document.body.classList.toggle('dark', isDark);
+  btnTheme.innerHTML = icon(isDark ? 'sun' : 'moon');
   btnTheme.title       = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 }
 
@@ -3319,13 +3328,18 @@ async function showLandingPage() {
     const list = document.getElementById('trips-list');
     list.innerHTML = '';
     if (!trips.length) {
-      list.innerHTML = '<p class="no-trips">No trips yet — create one below.</p>';
+      list.innerHTML = '<p class="no-trips">No trips yet. Create one below.</p>';
     } else {
       for (const trip of trips) {
         const a = document.createElement('a');
         a.className = 'trip-card';
         a.href = `?trip=${trip.id}`;
-        a.textContent = trip.name;
+        const hue = [...trip.name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+        const mono = document.createElement('span');
+        mono.className = 'trip-mono';
+        mono.style.background = `hsl(${hue} 68% 52%)`;
+        mono.textContent = trip.name.trim().charAt(0).toUpperCase();
+        a.append(mono, document.createTextNode(trip.name));
         list.appendChild(a);
       }
     }
