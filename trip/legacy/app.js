@@ -3515,44 +3515,6 @@ async function showLandingPage() {
   } catch {
     document.getElementById('trips-list').innerHTML = '<p class="no-trips">Could not load trips.</p>';
   }
-
-  document.getElementById('btn-create-trip').addEventListener('click', async () => {
-    const nameEl  = document.getElementById('new-trip-name');
-    const pwEl    = document.getElementById('new-trip-password');
-    const errEl   = document.getElementById('new-trip-error');
-    const btn     = document.getElementById('btn-create-trip');
-    const name    = nameEl.value.trim();
-    const password = pwEl.value.trim();
-    errEl.classList.add('hidden');
-    if (!name || !password) {
-      errEl.textContent = 'Name and password are required.';
-      errEl.classList.remove('hidden');
-      return;
-    }
-    btn.disabled = true;
-    try {
-      const res = await fetch(`${API_BASE}/api/trips`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, password }),
-      });
-      if (!res.ok) {
-        const { error } = await res.json();
-        errEl.textContent = error || 'Failed to create trip.';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      const { id } = await res.json();
-      // Pre-store password so the trip loads immediately without a gate
-      localStorage.setItem(`trip-password-${id}`, password);
-      localStorage.setItem(`trip-password-ts-${id}`, Date.now().toString());
-      window.location.href = `?trip=${id}`;
-    } catch {
-      errEl.textContent = 'Could not reach the server.';
-      errEl.classList.remove('hidden');
-      btn.disabled = false;
-    }
-  });
 }
 
 // The name given on the list page. The header uses it until someone renames the
