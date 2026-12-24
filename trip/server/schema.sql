@@ -31,6 +31,7 @@ create table public.app_trip_invites (
   used_at    timestamptz,
   revoked_at timestamptz,
   person_id  text check (char_length(person_id) <= 64),  -- the person in the plan this invite is for
+  person_name text check (char_length(person_name) <= 40),
   email      text check (char_length(email) <= 254),     -- where it was sent, if it was emailed
   emailed_at timestamptz,
   created_at timestamptz not null default now()

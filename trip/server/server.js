@@ -523,6 +523,7 @@ app.post('/api/auth/signup', async (req, res) => {
   }
   const signedIn = await sb.auth.signInWithPassword({ email, password });
   if (signedIn.error) return res.status(502).json({ error: 'Account created, but signing in failed. Try signing in.' });
+  await sendWelcomeEmail({ user: signedIn.data.user, link: siteBase(req) }); // a failure here never blocks signing up
   res.json(sessionPayload(signedIn.data.session, signedIn.data.user));
 });
 
@@ -748,13 +749,13 @@ app.post('/api/trips/:id/owner', inTripParam, ownerOnly, async (req, res) => {
 const openInvites = (sb, columns = 'id, token, expires_at, person_id, email, emailed_at') => sb.from('app_trip_invites').select(columns)
   .is('used_at', null).is('revoked_at', null).gt('expires_at', new Date().toISOString());
 
-// ── Invite emails (Resend) ──
+// ── Email (Resend) ──
 // Sent from an address on jaykudva.me, which is verified with Resend. Replies go to
-// whoever sent the invite, since nobody reads the sending address.
+// whoever the email is about (the inviter), since nobody reads the sending address.
 const MAIL_FROM = process.env.MAIL_FROM || 'Trips <trip@jaykudva.me>';
 
-// Where the link in an email should point. Only our own site, or localhost while
-// developing, so an invite can never be made to link somewhere else.
+// Where links in an email point. Only our own site, or localhost while developing,
+// so an email can never be made to link somewhere else.
 function siteBase(req) {
   const origin = req.headers.origin || '';
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ? `${origin}/trip/` : 'https://jaykudva.me/trip/';
@@ -762,72 +763,101 @@ function siteBase(req) {
 
 const esc = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function inviteEmail({ inviter, tripName, link, personName }) {
-  const hello = personName ? `Hi ${esc(personName)},` : 'Hi,';
-  const html = `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f3f3f5;font-family:'Helvetica Neue',Arial,sans-serif;color:#17171a">
+// One look for every email: a white card on grey, a heading, a paragraph, a button.
+function emailHtml({ heading, paragraph, button, link, footer }) {
+  return `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f3f3f5;font-family:'Helvetica Neue',Arial,sans-serif;color:#17171a">
   <table role="presentation" align="center" width="100%" style="max-width:480px;margin:0 auto"><tr><td style="background:#ffffff;border-radius:24px;padding:36px 32px">
     <p style="margin:0 0 20px;font-size:28px;line-height:1">&#9992;&#65039;</p>
-    <h1 style="margin:0 0 12px;font-size:24px;line-height:1.2;letter-spacing:-.02em">${esc(inviter)} invited you to ${esc(tripName)}</h1>
-    <p style="margin:0 0 24px;font-size:16px;line-height:1.5;color:#55555e">${hello}<br>${esc(inviter)} is planning a trip and wants you in on it: pick the places and dates that work, then see the plan come together.</p>
-    <p style="margin:0 0 28px"><a href="${esc(link)}" style="display:inline-block;background:#1a86ff;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:14px 26px;border-radius:999px">Join the trip</a></p>
-    <p style="margin:0;font-size:13px;line-height:1.5;color:#86868f">The link works once and expires in ${INVITE_DAYS} days. If the button doesn't work, paste this into your browser:<br><span style="word-break:break-all">${esc(link)}</span></p>
+    <h1 style="margin:0 0 12px;font-size:24px;line-height:1.2;letter-spacing:-.02em">${esc(heading)}</h1>
+    <p style="margin:0 0 24px;font-size:16px;line-height:1.5;color:#55555e">${paragraph}</p>
+    <p style="margin:0 0 28px"><a href="${esc(link)}" style="display:inline-block;background:#1a86ff;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:14px 26px;border-radius:999px">${esc(button)}</a></p>
+    <p style="margin:0;font-size:13px;line-height:1.5;color:#86868f">${footer}<br><span style="word-break:break-all">${esc(link)}</span></p>
   </td></tr></table></body></html>`;
-  const text = `${personName ? `Hi ${personName},` : 'Hi,'}\n\n${inviter} invited you to ${tripName}.\n\nJoin the trip: ${link}\n\nThe link works once and expires in ${INVITE_DAYS} days.`;
-  return { subject: `${inviter} invited you to ${tripName}`, html, text };
 }
 
-// Returns { ok: true } or { error } (it never throws: a failed email shouldn't lose the invite).
-async function sendInviteEmail({ inviteId, to, inviter, inviterEmail, tripName, link, personName }) {
+// Returns { ok: true } or { error } (it never throws: a failed email must not undo
+// the invite or the sign-up that caused it). Awaited by callers, because a serverless
+// function can be stopped as soon as it has answered.
+async function sendMail({ to, subject, html, text, replyTo, idempotencyKey }) {
   if (!process.env.RESEND_API_KEY) return { error: 'Email isn\'t set up on the server.' };
-  const { subject, html, text } = inviteEmail({ inviter, tripName, link, personName });
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
         'Content-Type': 'application/json',
-        'Idempotency-Key': `trip-invite/${inviteId}`,
+        'Idempotency-Key': idempotencyKey,
       },
-      body: JSON.stringify({ from: MAIL_FROM, to: [to], reply_to: inviterEmail || undefined, subject, html, text }),
+      body: JSON.stringify({ from: MAIL_FROM, to: [to], reply_to: replyTo || undefined, subject, html, text }),
+      signal: AbortSignal.timeout(8000),
     });
     if (res.ok) return { ok: true };
     const body = await res.json().catch(() => ({}));
-    console.error('[invite email]', res.status, body.message || body.name);
+    console.error('[email]', res.status, body.message || body.name);
     return { error: 'The email could not be sent.' };
   } catch (err) {
-    console.error('[invite email]', err.message);
+    console.error('[email]', err.message);
     return { error: 'The email could not be sent.' };
   }
 }
 
-// POST /api/trips/:id/invites  { personId?, personName?, email? }
-// A single-use link that works for 7 days. With an email it is sent there too; with a
-// personId, whoever uses it becomes that person in the plan.
+function sendInviteEmail({ inviteId, to, inviter, inviterEmail, tripName, link, personName }) {
+  return sendMail({
+    to, replyTo: inviterEmail, idempotencyKey: `trip-invite/${inviteId}`,
+    subject: `${inviter} invited you to ${tripName}`,
+    html: emailHtml({
+      heading: `${inviter} invited you to ${tripName}`,
+      paragraph: `${personName ? `Hi ${esc(personName)},` : 'Hi,'}<br>${esc(inviter)} is planning a trip and wants you in on it: pick the places and dates that work, then see the plan come together.`,
+      button: 'Join the trip', link,
+      footer: `You'll make a free account first. The link works once and expires in ${INVITE_DAYS} days. If the button doesn't work, paste this into your browser:`,
+    }),
+    text: `${personName ? `Hi ${personName},` : 'Hi,'}\n\n${inviter} invited you to ${tripName}.\n\nJoin the trip (you'll make a free account first): ${link}\n\nThe link works once and expires in ${INVITE_DAYS} days.`,
+  });
+}
+
+function sendWelcomeEmail({ user, link }) {
+  const name = user.user_metadata?.name || user.email.split('@')[0];
+  return sendMail({
+    to: user.email, idempotencyKey: `welcome/${user.id}`,
+    subject: 'Thanks for signing up',
+    html: emailHtml({
+      heading: `Thanks for signing up, ${name}`,
+      paragraph: 'Your account is ready. Start a trip, add the people coming, and pick where and when together.',
+      button: 'Open Trips', link,
+      footer: 'You\'re getting this because someone made an account with this address. If that wasn\'t you, you can ignore it. Or paste this into your browser:',
+    }),
+    text: `Thanks for signing up, ${name}.\n\nYour account is ready. Start a trip, add the people coming, and pick where and when together.\n\nOpen Trips: ${link}\n\nIf you didn't make this account, you can ignore this email.`,
+  });
+}
+
+// POST /api/trips/:id/invites  { personId, personName, email }
+// An invite is always for a named person in the plan, at an email address: it is
+// emailed there, and whoever uses the single-use link (good for 7 days) becomes that person.
 app.post('/api/trips/:id/invites', inTripParam, ownerOnly, async (req, res) => {
   const sb = getSupabase();
   const personId   = typeof req.body?.personId === 'string' && req.body.personId.length <= 64 ? req.body.personId : null;
   const personName = typeof req.body?.personName === 'string' ? req.body.personName.trim().slice(0, 40) : '';
-  const email      = typeof req.body?.email === 'string' && req.body.email.trim() ? req.body.email.trim().toLowerCase() : null;
-  if (email && (email.length > 254 || !EMAIL_RE.test(email))) return res.status(400).json({ error: 'That email address doesn\'t look right.' });
+  const email      = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!personId) return res.status(400).json({ error: 'Pick who the invite is for.' });
+  if (!email) return res.status(400).json({ error: 'Add their email address.' });
+  if (email.length > 254 || !EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address doesn\'t look right.' });
 
   // One live link per person: inviting them again replaces the old one.
-  if (personId) {
-    await sb.from('app_trip_invites').update({ revoked_at: new Date().toISOString() })
-      .eq('trip_id', req.tripId).eq('person_id', personId).is('used_at', null).is('revoked_at', null);
-  }
+  await sb.from('app_trip_invites').update({ revoked_at: new Date().toISOString() })
+    .eq('trip_id', req.tripId).eq('person_id', personId).is('used_at', null).is('revoked_at', null);
   const { data: open } = await openInvites(sb).eq('trip_id', req.tripId);
   if ((open || []).length >= MAX_OPEN_INVITES) return res.status(429).json({ error: 'Too many open invites. Revoke a few first.' });
 
   const token = crypto.randomBytes(24).toString('base64url');
   const expiresAt = new Date(Date.now() + INVITE_DAYS * 86400000).toISOString();
   const { data, error } = await sb.from('app_trip_invites')
-    .insert({ trip_id: req.tripId, token, created_by: req.user.id, expires_at: expiresAt, person_id: personId, email })
+    .insert({ trip_id: req.tripId, token, created_by: req.user.id, expires_at: expiresAt, person_id: personId, person_name: personName || null, email })
     .select('id').single();
   if (error) return res.status(502).json({ error: error.message });
 
   const link = `${siteBase(req)}?join=${token}`;
   const result = { id: data.id, token, link, expiresAt, emailed: false };
-  if (email) {
+  {
     const sent = await sendInviteEmail({
       inviteId: data.id, to: email, personName,
       inviter: req.user.user_metadata?.name || req.user.email.split('@')[0], inviterEmail: req.user.email,
@@ -867,18 +897,25 @@ const TOKEN_RE  = /^[A-Za-z0-9_-]{16,64}$/;
 
 async function findOpenInvite(sb, token) {
   if (!TOKEN_RE.test(token)) return null;
-  const { data } = await openInvites(sb, 'id, trip_id, person_id, created_by, app_trips(name)').eq('token', token).maybeSingle();
+  const { data } = await openInvites(sb, 'id, trip_id, person_id, person_name, email, created_by, app_trips(name)').eq('token', token).maybeSingle();
   return data;
 }
 
-// GET /api/invites/:token — what you'd be joining
-app.get('/api/invites/:token', requireUser, async (req, res) => {
+// GET /api/invites/:token — what you'd be joining. No sign-in needed: the invite page
+// shows this before someone has an account, to guide them through making one. The
+// token is the secret, so holding it is enough to see who the invite was sent to.
+app.get('/api/invites/:token', async (req, res) => {
   const sb = getSupabase();
-  if (!sb || !req.user) return res.status(500).json({ error: 'Database not configured' });
+  if (!sb) return res.status(500).json({ error: 'Database not configured' });
   const invite = await findOpenInvite(sb, req.params.token);
   if (!invite) return res.status(404).json(NO_INVITE);
   const { data: inviter } = await sb.auth.admin.getUserById(invite.created_by);
-  res.json({ tripName: invite.app_trips.name, inviterName: inviter?.user?.user_metadata?.name || null });
+  res.json({
+    tripName: invite.app_trips.name,
+    inviterName: inviter?.user?.user_metadata?.name || null,
+    email: invite.email || null,
+    personName: invite.person_name || null,
+  });
 });
 
 // POST /api/invites/:token/accept — join the trip
