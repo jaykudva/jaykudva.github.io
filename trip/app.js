@@ -2,7 +2,7 @@
 
 // Backend API — local dev vs deployed. Update PROD_API_BASE when you deploy the server.
 const IS_LOCAL    = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const API_BASE    = IS_LOCAL ? 'http://localhost:3001' : 'https://grouptrip-phi.vercel.app';
+const API_BASE    = IS_LOCAL ? 'http://localhost:3001' : 'https://trips-api-lime.vercel.app';
 
 // Which trip we're viewing — null means show the landing page.
 const tripId    = new URLSearchParams(window.location.search).get('t');
