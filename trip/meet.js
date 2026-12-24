@@ -383,12 +383,18 @@ const Meet = (() => {
     [v.love.length && `${v.love.length} love`, v.open.length && `${v.open.length} fine`, v.no.length && `${v.no.length} rather not`]
       .filter(Boolean).join(', ');
 
-  // Opens the destination sheet filled in, so the timezone can be confirmed.
+  // Opens the destination sheet filled in (including the place's timezone) so it can be confirmed.
   // Coordinates come from the globe itself — no paid lookup.
   function pickWinner(key) {
     openDestinationModal();
     document.getElementById('dest-label').value = placeLabel(key);
     document.getElementById('dest-address').value = placeLabel(key);
+    // The timezone of the place that won, not of whoever is picking.
+    const tz = PLACE_TIMEZONES[key];
+    if (tz) {
+      if (![...destTzEl.options].some(o => o.value === tz)) destTzEl.add(new Option(tz, tz));
+      destTzEl.value = tz;
+    }
     const feature = geo && featureFor(key);
     if (!feature) return;
     const [lng, lat] = d3.geoCentroid(feature);
