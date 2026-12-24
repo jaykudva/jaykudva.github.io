@@ -521,6 +521,8 @@ app.get('/api/trips', async (req, res) => {
 
 // POST /api/trips — create a new trip
 app.post('/api/trips', async (req, res) => {
+  // Frozen: new trips are made with an account (the accounts planner). Existing ones keep working.
+  return res.status(410).json({ error: 'New trips are made with an account at jaykudva.me/trip.' });
   const { name, password } = req.body;
   if (!name?.trim() || !password?.trim()) {
     return res.status(400).json({ error: 'name and password are required' });
