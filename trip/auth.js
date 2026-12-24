@@ -24,6 +24,8 @@ const Auth = (() => {
   const switchEl = document.getElementById('auth-switch');
   const switchLabelEl = document.getElementById('auth-switch-label');
   const titleEl = document.getElementById('auth-title');
+  const taglineEl = document.getElementById('auth-tagline');
+  let invite = null; // { tripName, inviterName, email, personName } when arriving from an invite link
 
   let mode = 'in'; // 'in' | 'up'
   let resolveReady = null;
@@ -72,8 +74,11 @@ const Auth = (() => {
     mode = next;
     const up = mode === 'up';
     nameRow.classList.toggle('hidden', !up);
-    titleEl.textContent = up ? 'Make an account' : 'Welcome back';
-    submitEl.textContent = up ? 'Create account' : 'Sign in';
+    titleEl.textContent = invite ? `Join ${invite.tripName}` : up ? 'Make an account' : 'Welcome back';
+    taglineEl.textContent = invite
+      ? `${invite.inviterName || 'A friend'} invited you. ${up ? 'Make a free account to join.' : 'Sign in to join.'}`
+      : 'Plan the next one together.';
+    submitEl.textContent = up ? (invite ? 'Create account & join' : 'Create account') : (invite ? 'Sign in & join' : 'Sign in');
     switchLabelEl.textContent = up ? 'Already have an account?' : 'New here?';
     switchEl.textContent = up ? 'Sign in' : 'Make an account';
     passEl.autocomplete = up ? 'new-password' : 'current-password';
@@ -129,6 +134,15 @@ const Auth = (() => {
 
   // ── Public ──
 
+  // Arriving from an invite link without an account: start on "make an account" with
+  // what they're joining, and their name and email filled in.
+  function setInvite(info) {
+    invite = info;
+    mode = 'up';
+    if (info.email) emailEl.value = info.email;
+    if (info.personName) nameEl.value = info.personName;
+  }
+
   // Resolves with the signed-in person; shows the splash until there is one.
   async function ready() {
     if (session) {
@@ -154,7 +168,7 @@ const Auth = (() => {
   }
 
   return {
-    ready, lost, signOut, headers,
+    ready, lost, signOut, headers, setInvite,
     get user() { return session?.user || null; },
     get signedIn() { return !!session; },
   };

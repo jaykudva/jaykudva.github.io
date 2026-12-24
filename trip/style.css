@@ -969,3 +969,7 @@ h3 { font-size: 22px; }
 .pm-add-btn { height: 42px; padding: 0 20px; }
 .pm-invite-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -2px 0 4px 48px; }
 .pm-invite-form .pm-add-input { flex: 1 1 160px; min-width: 0; }
+
+/* The People & Groups box has names, emails and invite buttons to fit. */
+#people-modal { width: 680px; min-height: 420px; }
+.pm-add .pm-add-input { flex: 1 1 180px; }

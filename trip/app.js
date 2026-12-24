@@ -2972,41 +2972,44 @@ function renderPeopleManager() {
   for (const person of people) list.appendChild(personRow(person, owner));
   peopleManagerContent.appendChild(list);
 
-  // Add person: a name, and (for the owner) an email to send them an invite.
+  // Add person: a name and an email. They're emailed an invite right away. Only the owner can.
+  if (!owner) {
+    const note = document.createElement('p');
+    note.className = 'share-hint';
+    note.textContent = 'Only the trip owner can add people.';
+    peopleManagerContent.appendChild(note);
+    return;
+  }
   const form = document.createElement('div');
   form.className = 'pm-add';
   const nameInput = document.createElement('input');
   nameInput.type = 'text'; nameInput.placeholder = 'Name'; nameInput.className = 'pm-add-input'; nameInput.maxLength = 40;
-  form.appendChild(nameInput);
-  let emailInput = null;
-  if (owner) {
-    emailInput = document.createElement('input');
-    emailInput.type = 'email'; emailInput.placeholder = 'Email, to send them an invite'; emailInput.className = 'pm-add-input';
-    emailInput.autocomplete = 'off';
-    form.appendChild(emailInput);
-  }
+  nameInput.setAttribute('aria-label', 'Name');
+  const emailInput = document.createElement('input');
+  emailInput.type = 'email'; emailInput.placeholder = 'Email'; emailInput.className = 'pm-add-input'; emailInput.autocomplete = 'off';
+  emailInput.setAttribute('aria-label', 'Email');
   const addBtn = document.createElement('button');
   addBtn.className = 'btn-primary pm-add-btn';
-  addBtn.textContent = 'Add';
-  form.appendChild(addBtn);
+  addBtn.textContent = 'Add & invite';
+  form.append(nameInput, emailInput, addBtn);
   const hint = document.createElement('p');
   hint.className = 'share-hint';
-  hint.textContent = owner ? 'With an email, they get an invite right away. Without one, you can copy a link for them.'
-                           : 'Only the trip owner can invite people.';
+  hint.textContent = 'They get an email with a link to make an account and join this trip.';
 
   const doAdd = async () => {
     const name = nameInput.value.trim();
+    const email = emailInput.value.trim();
     if (!name) { nameInput.focus(); return; }
-    const email = emailInput?.value.trim() || '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { toast('Add their email address so they can be invited.'); emailInput.focus(); return; }
     const base = slugify(name) || 'person';
     let id = base, n = 1;
     while (state.people.some(p => p.id === id)) id = `${base}_${n++}`;
     const person = { id, name, color: nextPersonColor() };
     state.people.push(person);
     save();
-    nameInput.value = ''; if (emailInput) emailInput.value = '';
+    nameInput.value = ''; emailInput.value = '';
     renderPeopleManager();
-    if (owner && email) await sendInvite(person, email);
+    await sendInvite(person, email);
   };
   addBtn.addEventListener('click', doAdd);
   form.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
@@ -3018,8 +3021,7 @@ async function sendInvite(person, email) {
   const result = await Share.invitePerson(person, email);
   if (!result.ok) toast(result.error);
   else if (result.emailed) toast(`Invite sent to ${email}.`);
-  else if (email) toast(`${person.name} is added, but the email didn’t send. Copy their link instead.`);
-  else toast(`Link ready for ${person.name}.`);
+  else toast(`${person.name} is added, but the email didn’t send. Copy their link instead.`);
   peopleInvites = await Share.openInvites();
   renderPeopleManager();
   return result;
@@ -3085,13 +3087,10 @@ function askForEmail(row, person) {
   input.type = 'email'; input.className = 'pm-add-input'; input.placeholder = `${person.name}’s email`; input.autocomplete = 'off';
   const send = document.createElement('button');
   send.type = 'button'; send.className = 'btn-primary pm-add-btn'; send.textContent = 'Send';
-  const linkOnly = document.createElement('button');
-  linkOnly.type = 'button'; linkOnly.className = 'btn-quiet'; linkOnly.textContent = 'Just a link';
-  const go = async email => { send.disabled = linkOnly.disabled = true; await sendInvite(person, email); };
-  send.addEventListener('click', () => input.value.trim() ? go(input.value.trim()) : input.focus());
-  linkOnly.addEventListener('click', () => go(''));
+  const go = async email => { send.disabled = true; await sendInvite(person, email); };
+  send.addEventListener('click', () => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input.value.trim()) ? go(input.value.trim()) : (toast('Add their email address so they can be invited.'), input.focus()));
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
-  form.append(input, send, linkOnly);
+  form.append(input, send);
   row.after(form);
   row.querySelector('.pm-actions').replaceChildren();
   input.focus();
@@ -3622,6 +3621,14 @@ function enterTrip() {
 // Bootstrap: nothing loads until someone is signed in. Then an invite link asks to
 // join; no trip in the URL shows your trips; a trip opens straight away.
 (async () => {
+  // An invite link from someone who isn't signed in yet: tell the sign-in screen what they're
+  // joining and who for, so it can guide them through making an account.
+  if (joinToken && !Auth.signedIn) {
+    try {
+      const res = await fetch(`${API_BASE}/api/invites/${encodeURIComponent(joinToken)}`);
+      if (res.ok) Auth.setInvite(await res.json());
+    } catch { /* the plain sign-in screen still works */ }
+  }
   await Auth.ready();
 
   if (joinToken) {

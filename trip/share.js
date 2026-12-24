@@ -194,20 +194,9 @@ const Share = (() => {
     const parts = [people];
 
     if (owner) {
-      const invitesEl = h('div', { class: 'share-invites' });
       parts.push(h('section', { class: 'share-section' },
         h('h4', {}, 'Invite people'),
-        h('p', { class: 'share-hint' }, 'Make a link and send it to them. Each link works once and expires in 7 days.'),
-        invitesEl,
-        h('button', { type: 'button', class: 'btn-ghost', id: 'btn-make-invite', onclick: async e => {
-          const btn = e.currentTarget; // gone once we've awaited
-          btn.disabled = true;
-          const { ok, data } = await call('POST', `/api/trips/${tripId}/invites`);
-          btn.disabled = false;
-          if (!ok) return toast(data.error || 'Could not make a link.');
-          await drawInvites(invitesEl);
-          copy(inviteUrl(data.token));
-        } }, 'Make invite link')));
+        h('p', { class: 'share-hint' }, 'Add them under People (the two-people button at the top). They get an email with a link to make an account and join.')));
 
       parts.push(h('section', { class: 'share-section' },
         h('h4', {}, 'Tabs'),
@@ -225,7 +214,6 @@ const Share = (() => {
           if (!ok) return toast(data.error || 'Could not delete the trip.');
           location.href = location.pathname;
         })));
-      drawInvites(invitesEl);
     } else {
       parts.push(h('section', { class: 'share-section' },
         sureButton('Leave trip', 'Leave this trip?', 'btn-quiet danger', async () => {
@@ -236,19 +224,6 @@ const Share = (() => {
         })));
     }
     contentEl.replaceChildren(...parts);
-  }
-
-  async function drawInvites(el) {
-    const { ok, data } = await call('GET', `/api/trips/${tripId}/invites`);
-    if (!ok) return;
-    // Invites made for a named person live on the People screen; this list is the generic links.
-    el.replaceChildren(...data.invites.filter(inv => !inv.personId).map(inv => h('div', { class: 'share-invite' },
-      h('span', { class: 'share-invite-link' }, `…${inv.token.slice(-8)}`, h('small', {}, daysLeft(inv.expiresAt))),
-      h('button', { type: 'button', class: 'btn-quiet', onclick: () => copy(inviteUrl(inv.token)) }, 'Copy'),
-      h('button', { type: 'button', class: 'btn-quiet danger', onclick: async () => {
-        await call('DELETE', `/api/trips/${tripId}/invites/${inv.id}`);
-        drawInvites(el);
-      } }, 'Revoke'))));
   }
 
   // ── For the People screen (owner only) ──
