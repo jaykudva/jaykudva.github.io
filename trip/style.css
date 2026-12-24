@@ -576,7 +576,7 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
 
 /* ── Trays (modals) ──────────────────────────────────────────────────────── */
 #modal-overlay, #flight-modal-overlay, #stays-modal-overlay,
-#home-modal-overlay, #destination-modal-overlay, #people-modal-overlay {
+#home-modal-overlay, #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay {
   position: fixed;
   inset: 0;
   display: flex;
@@ -589,9 +589,9 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
   transition: opacity .2s ease, display .2s allow-discrete;
 }
 #modal-overlay.hidden, #flight-modal-overlay.hidden, #stays-modal-overlay.hidden,
-#home-modal-overlay.hidden, #destination-modal-overlay.hidden, #people-modal-overlay.hidden { opacity: 0; }
+#home-modal-overlay.hidden, #destination-modal-overlay.hidden, #people-modal-overlay.hidden, #share-modal-overlay.hidden { opacity: 0; }
 
-#modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal {
+#modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal {
   width: 480px;
   max-width: 100%;
   max-height: calc(100dvh - 32px);
@@ -607,13 +607,13 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
 }
 #stays-modal    { width: 760px; }
 #home-modal, #destination-modal { width: 420px; }
-#modal > *, #flight-modal > *, #people-modal > *, #home-modal > *, #destination-modal > * { flex-shrink: 0; }
+#modal > *, #flight-modal > *, #people-modal > *, #share-modal > *, #home-modal > *, #destination-modal > * { flex-shrink: 0; }
 .hidden #modal, .hidden #flight-modal, .hidden #stays-modal, .hidden #home-modal,
-.hidden #destination-modal, .hidden #people-modal { transform: translateY(16px) scale(.97); }
+.hidden #destination-modal, .hidden #people-modal, .hidden #share-modal { transform: translateY(16px) scale(.97); }
 @starting-style {
   #modal-overlay, #flight-modal-overlay, #stays-modal-overlay, #home-modal-overlay,
-  #destination-modal-overlay, #people-modal-overlay { opacity: 0; }
-  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal { transform: translateY(16px) scale(.97); }
+  #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay { opacity: 0; }
+  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal { transform: translateY(16px) scale(.97); }
 }
 h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 .password-error { font-size: 13px; font-weight: 600; color: var(--danger); }
@@ -774,9 +774,9 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 .link-btn:hover { color: var(--accent-h); text-decoration: underline; }
 
 /* ── Sign in / sign up ───────────────────────────────────────────────────── */
-#auth-view { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; background: var(--bg); }
-#auth-view.hidden { display: none; }
-#auth-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
+#auth-view, #join-view { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; background: var(--bg); }
+#auth-view.hidden, #join-view.hidden { display: none; }
+#auth-card, #join-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
 .auth-mark { display: flex; gap: 8px; margin-bottom: 6px; }
 .auth-mark i { width: 22px; height: 22px; border-radius: 50%; animation: auth-bob 2.4s var(--ease-spring) infinite; }
 .auth-mark i:nth-child(1) { background: var(--cat-food); }
@@ -789,7 +789,40 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 #auth-form { display: flex; flex-direction: column; gap: 14px; }
 #auth-form .btn-primary { height: 48px; margin-top: 4px; }
 .auth-switch { font-size: 14px; font-weight: 600; color: var(--text-muted); margin-top: 6px; }
+#join-view { z-index: 10001; }
+.join-title { font-size: 44px; line-height: 1.05; font-weight: 800; letter-spacing: -.03em; }
+#join-card .auth-tagline { color: var(--text); font-size: 22px; font-weight: 800; margin-bottom: 14px; }
+#join-card .btn-primary { height: 48px; }
+#join-card .btn-ghost { height: 44px; }
 @media (prefers-reduced-motion: reduce) { .auth-mark i { animation: none; } }
+
+/* ── Tab picker and share sheet ──────────────────────────────────────────── */
+.tab-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.tab-pick { height: 38px; padding: 0 16px; border-radius: 999px; background: var(--fill); color: var(--text-muted); font-size: 14px; font-weight: 700; cursor: pointer; transition: background-color .15s ease, color .15s ease, transform .25s var(--ease-spring); }
+.tab-pick:hover { background: var(--fill-2); }
+.tab-pick:active { transform: scale(.94); }
+.tab-pick.on { background: var(--accent-dim); color: var(--accent); }
+.legacy-note { margin-top: 18px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.legacy-note a { color: var(--accent); }
+#share-content { display: flex; flex-direction: column; gap: 22px; }
+.share-section { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.share-section > * { max-width: 100%; }
+.share-section h4 { font-size: 15px; font-weight: 800; }
+.share-hint { font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.share-people, .share-invites { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.share-person, .share-invite { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--fill); }
+.share-avatar { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 14px; font-weight: 800; }
+.share-person-name, .share-invite-link { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.share-person-name em { font-style: normal; color: var(--text-muted); font-weight: 600; }
+.share-person-name small, .share-invite-link small { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.share-role { font-size: 12px; font-weight: 700; color: var(--text-muted); }
+.share-role.owner { color: var(--accent); }
+.btn-quiet { height: 32px; padding: 0 12px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer; transition: background-color .15s ease, transform .25s var(--ease-spring); }
+.btn-quiet:hover { background: var(--fill-2); }
+.btn-quiet:active { transform: scale(.94); }
+.btn-quiet.danger { color: var(--danger); }
+.btn-quiet.danger:hover { background: var(--danger-dim); }
+.share-section > .btn-quiet { background: var(--fill); }
 
 /* ── Scrollbars ──────────────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -825,11 +858,11 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 
   /* trays become bottom sheets */
   #modal-overlay, #flight-modal-overlay, #stays-modal-overlay,
-  #home-modal-overlay, #destination-modal-overlay, #people-modal-overlay { align-items: flex-end; padding: 8px; }
-  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal { width: 100%; max-height: 90dvh; padding: 22px 18px 26px; }
-  .hidden #modal, .hidden #flight-modal, .hidden #stays-modal, .hidden #home-modal, .hidden #destination-modal, .hidden #people-modal { transform: translateY(100%); }
+  #home-modal-overlay, #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay { align-items: flex-end; padding: 8px; }
+  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal { width: 100%; max-height: 90dvh; padding: 22px 18px 26px; }
+  .hidden #modal, .hidden #flight-modal, .hidden #stays-modal, .hidden #home-modal, .hidden #destination-modal, .hidden #people-modal, .hidden #share-modal { transform: translateY(100%); }
   @starting-style {
-    #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal { transform: translateY(100%); }
+    #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal { transform: translateY(100%); }
   }
   .form-row { flex-direction: column; }
   .fg-1, .fg-2 { flex: none; }

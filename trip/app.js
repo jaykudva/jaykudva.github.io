@@ -5,7 +5,8 @@ const IS_LOCAL    = ['localhost', '127.0.0.1'].includes(window.location.hostname
 const API_BASE    = IS_LOCAL ? 'http://localhost:3001' : 'https://grouptrip-phi.vercel.app';
 
 // Which trip we're viewing — null means show the landing page.
-const tripId = new URLSearchParams(window.location.search).get('trip');
+const tripId    = new URLSearchParams(window.location.search).get('t');
+const joinToken = new URLSearchParams(window.location.search).get('join'); // an invite link
 
 const STORAGE_KEY = tripId ? `trip-planner-${tripId}` : 'trip-planner-v2';
 const START_HOUR  = 0;
@@ -1884,6 +1885,7 @@ const ARRIVALS = {
 let arrivedOn = null;
 
 function setTab(tab) {
+  if (!tabAllowed(tab)) tab = firstAllowedTab(); // a tab this trip doesn't use
   activeTab = tab;
   tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   moveSegThumb(document.querySelector('.header-tabs'));
@@ -3391,6 +3393,7 @@ applyTheme();
 syncStatusEl = document.getElementById('sync-status');
 
 document.getElementById('btn-logout').addEventListener('click', () => Auth.signOut());
+document.getElementById('btn-share').addEventListener('click', () => Share.open());
 
 // Clean up legacy localStorage route cache if present
 localStorage.removeItem('trip-osrm-cache');
@@ -3418,7 +3421,7 @@ async function showLandingPage() {
       for (const trip of trips) {
         const a = document.createElement('a');
         a.className = 'trip-card';
-        a.href = `?trip=${trip.id}`;
+        a.href = `?t=${trip.id}`;
         const hue = [...trip.name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
         const mono = document.createElement('span');
         mono.className = 'trip-mono';
@@ -3432,6 +3435,9 @@ async function showLandingPage() {
   } catch {
     document.getElementById('trips-list').innerHTML = '<p class="no-trips">Could not load trips.</p>';
   }
+
+  let newTabs = Share.TABS.map(t => t[0]);
+  document.getElementById('new-trip-tabs').replaceChildren(Share.tabPicks(newTabs, next => { newTabs = next; }));
 
   document.getElementById('btn-create-trip').addEventListener('click', async () => {
     const nameEl  = document.getElementById('new-trip-name');
@@ -3449,7 +3455,7 @@ async function showLandingPage() {
       const res = await fetch(`${API_BASE}/api/trips`, {
         method: 'POST',
         headers: apiHeaders(false),
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, tabs: newTabs }),
       });
       if (!res.ok) {
         const { error } = await res.json();
@@ -3458,7 +3464,7 @@ async function showLandingPage() {
         return;
       }
       const { id } = await res.json();
-      window.location.href = `?trip=${id}`;
+      window.location.href = `?t=${id}`;
     } catch {
       errEl.textContent = 'Could not reach the server.';
       errEl.classList.remove('hidden');
@@ -3476,35 +3482,64 @@ function showTripName() {
   if (document.activeElement !== tripNameEl) tripNameEl.value = name;
   document.title = `${name} — Trip Planner`;
 }
-async function loadListName() {
-  try {
-    const { trips } = await (await fetch(`${API_BASE}/api/trips`, { headers: apiHeaders(false) })).json();
-    listName = trips.find(t => t.id === tripId)?.name || '';
-    showTripName();
-  } catch { /* offline: keep what the trip itself says */ }
+
+// What this trip includes and what you can do in it, from the server: the tabs the
+// owner chose, and whether you're the owner (only they can rename it).
+const TAB_VIEWS = { where: 'where', when: 'when', plan: 'calendar', map: 'map' };
+function applyTripInfo(info) {
+  if (!info) return;
+  listName = info.name || '';
+  tripNameEl.readOnly = info.role !== 'owner';
+  tabBtns.forEach(b => {
+    const on = info.tabs.some(t => TAB_VIEWS[t] === b.dataset.tab);
+    b.classList.toggle('hidden', !on);
+  });
+  document.querySelector('.header-tabs').classList.toggle('hidden', info.tabs.length < 2);
+  moveSegThumb(document.querySelector('.header-tabs'));
+  showTripName();
+  // If the tab you're on was just turned off, move to one that's still there.
+  if (!tabAllowed(activeTab)) setTab(firstAllowedTab());
+}
+Share.onChange = applyTripInfo;
+
+function tabAllowed(view) {
+  const tabs = Share.info?.tabs || Share.TABS.map(t => t[0]);
+  return tabs.some(t => TAB_VIEWS[t] === view);
+}
+function firstAllowedTab(preferred) {
+  if (preferred && tabAllowed(preferred)) return preferred;
+  return ['calendar', 'map', 'where', 'when'].find(tabAllowed) || 'calendar';
 }
 
 // First paint after sign-in. New trips (no dates yet) start at
 // "Where"; everything else opens on the plan.
 function enterTrip() {
-  loadListName();
+  applyTripInfo(Share.info);
   updateHomeButton();
   updateDestinationButton();
-  Meet.load();
-  setTab(state.startDate ? 'calendar' : 'where');
+  if (tabAllowed('where') || tabAllowed('when')) Meet.load();
+  setTab(firstAllowedTab(state.startDate ? 'calendar' : 'where'));
   startSyncPoll();
 }
 
-// Bootstrap: nothing loads until someone is signed in. Once they are, everyone
-// sees the trips list; a trip opens straight away.
+// Bootstrap: nothing loads until someone is signed in. Then an invite link asks to
+// join; no trip in the URL shows your trips; a trip opens straight away.
 (async () => {
   await Auth.ready();
+
+  if (joinToken) {
+    const joined = await Share.join(joinToken);
+    // Joined: open that trip. Not joined or a dead link: your list.
+    location.replace(joined ? `${location.pathname}?t=${joined}` : location.pathname);
+    return;
+  }
 
   if (!tripId) {
     showLandingPage();
     return;
   }
 
-  if (await syncLoad()) enterTrip();
+  const [loaded, info] = await Promise.all([syncLoad(), Share.load()]);
+  if (loaded && info) enterTrip();
   else if (Auth.signedIn) showLandingPage(); // a trip that can't be opened: back to the list
 })();

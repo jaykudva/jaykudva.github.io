@@ -248,7 +248,7 @@ const Meet = (() => {
           <datalist id="place-list"></datalist>
           <div class="meet-mine"></div>
           <div class="meet-results"></div>
-          <button class="btn-primary meet-next">Next: when</button>
+          <button class="btn-primary meet-next">${tabAllowed('when') ? 'Next: when' : 'Start planning'}</button>
         </aside>
       </div>`;
     scopeControl(view.querySelector('.globe-stage'));
@@ -260,7 +260,7 @@ const Meet = (() => {
       btn.addEventListener('click', () => { brush = f.id; scope = 'mine'; render(); });
       brushes.appendChild(btn);
     });
-    view.querySelector('.meet-next').addEventListener('click', () => setTab('when'));
+    view.querySelector('.meet-next').addEventListener('click', () => setTab(tabAllowed('when') ? 'when' : 'calendar'));
 
     const search = view.querySelector('.meet-search');
     search.addEventListener('change', () => {
