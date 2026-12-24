@@ -576,7 +576,7 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
 
 /* ── Trays (modals) ──────────────────────────────────────────────────────── */
 #modal-overlay, #flight-modal-overlay, #stays-modal-overlay,
-#home-modal-overlay, #destination-modal-overlay, #people-modal-overlay, #password-overlay {
+#home-modal-overlay, #destination-modal-overlay, #people-modal-overlay {
   position: fixed;
   inset: 0;
   display: flex;
@@ -589,9 +589,9 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
   transition: opacity .2s ease, display .2s allow-discrete;
 }
 #modal-overlay.hidden, #flight-modal-overlay.hidden, #stays-modal-overlay.hidden,
-#home-modal-overlay.hidden, #destination-modal-overlay.hidden, #people-modal-overlay.hidden, #password-overlay.hidden { opacity: 0; }
+#home-modal-overlay.hidden, #destination-modal-overlay.hidden, #people-modal-overlay.hidden { opacity: 0; }
 
-#modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #password-modal {
+#modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal {
   width: 480px;
   max-width: 100%;
   max-height: calc(100dvh - 32px);
@@ -607,17 +607,15 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
 }
 #stays-modal    { width: 760px; }
 #home-modal, #destination-modal { width: 420px; }
-#password-modal { width: 340px; }
 #modal > *, #flight-modal > *, #people-modal > *, #home-modal > *, #destination-modal > * { flex-shrink: 0; }
 .hidden #modal, .hidden #flight-modal, .hidden #stays-modal, .hidden #home-modal,
-.hidden #destination-modal, .hidden #people-modal, .hidden #password-modal { transform: translateY(16px) scale(.97); }
+.hidden #destination-modal, .hidden #people-modal { transform: translateY(16px) scale(.97); }
 @starting-style {
   #modal-overlay, #flight-modal-overlay, #stays-modal-overlay, #home-modal-overlay,
-  #destination-modal-overlay, #people-modal-overlay, #password-overlay { opacity: 0; }
-  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #password-modal { transform: translateY(16px) scale(.97); }
+  #destination-modal-overlay, #people-modal-overlay { opacity: 0; }
+  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal { transform: translateY(16px) scale(.97); }
 }
 h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
-#password-modal p { font-size: 14px; color: var(--text-muted); }
 .password-error { font-size: 13px; font-weight: 600; color: var(--danger); }
 
 /* ── Forms ───────────────────────────────────────────────────────────────── */
@@ -770,6 +768,28 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 .trip-card:active { transform: scale(.98); }
 .trip-mono { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: var(--r-md); color: #fff; font-size: 18px; font-weight: 800; }
 .no-trips { font-size: 14px; color: var(--text-muted); }
+.account-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.account-name { font-size: 15px; font-weight: 700; color: var(--text-muted); }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; }
+.link-btn:hover { color: var(--accent-h); text-decoration: underline; }
+
+/* ── Sign in / sign up ───────────────────────────────────────────────────── */
+#auth-view { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; background: var(--bg); }
+#auth-view.hidden { display: none; }
+#auth-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
+.auth-mark { display: flex; gap: 8px; margin-bottom: 6px; }
+.auth-mark i { width: 22px; height: 22px; border-radius: 50%; animation: auth-bob 2.4s var(--ease-spring) infinite; }
+.auth-mark i:nth-child(1) { background: var(--cat-food); }
+.auth-mark i:nth-child(2) { background: var(--accent); animation-delay: .15s; }
+.auth-mark i:nth-child(3) { background: var(--cat-shopping); animation-delay: .3s; }
+@keyframes auth-bob { 0%, 55%, 100% { translate: 0 0; } 25% { translate: 0 -9px; } }
+.auth-brand { font-size: 68px; line-height: 1; font-weight: 800; letter-spacing: -.03em; }
+.auth-tagline { font-size: 17px; font-weight: 600; color: var(--text-muted); margin-bottom: 22px; }
+#auth-title { font-size: 22px; font-weight: 800; letter-spacing: -.015em; margin-bottom: 2px; }
+#auth-form { display: flex; flex-direction: column; gap: 14px; }
+#auth-form .btn-primary { height: 48px; margin-top: 4px; }
+.auth-switch { font-size: 14px; font-weight: 600; color: var(--text-muted); margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .auth-mark i { animation: none; } }
 
 /* ── Scrollbars ──────────────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 8px; height: 8px; }

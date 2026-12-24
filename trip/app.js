@@ -147,33 +147,14 @@ function uid()  { return Math.random().toString(36).slice(2, 10) + Date.now().to
 // ── API sync & auth ──────────────────────────────────────────────────────────
 
 const SYNC_INTERVAL_MS = 15_000;
-const PASSWORD_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
-
-// Per-trip localStorage keys so multiple trips can be cached independently.
-function pwKey()   { return `trip-password-${tripId}`; }
-function pwTsKey() { return `trip-password-ts-${tripId}`; }
-
-function loadStoredPassword() {
-  if (!tripId) return '';
-  const pw     = localStorage.getItem(pwKey()) || '';
-  const tsRaw  = localStorage.getItem(pwTsKey());
-  if (pw && !tsRaw) {
-    localStorage.setItem(pwTsKey(), Date.now().toString());
-    return pw;
-  }
-  const ts = parseInt(tsRaw || '0', 10);
-  if (pw && Date.now() - ts < PASSWORD_TTL_MS) return pw;
-  if (pw) { localStorage.removeItem(pwKey()); localStorage.removeItem(pwTsKey()); }
-  return '';
-}
-let syncPassword   = loadStoredPassword();
 let lastSyncedAt   = null;   // ISO string of the server's last updated_at we've applied
 let syncSaveTimer  = null;
 let syncPollTimer  = null;
 let syncStatusEl   = null;   // set after DOM ready
 
-function apiHeaders() {
-  return { 'Content-Type': 'application/json', 'X-Trip-Password': syncPassword, 'X-Trip-Id': tripId };
+// Headers for any call that needs a signed-in person. `inTrip` adds which trip.
+function apiHeaders(inTrip = true) {
+  return { 'Content-Type': 'application/json', ...Auth.headers(), ...(inTrip ? { 'X-Trip-Id': tripId } : {}) };
 }
 
 function setSyncStatus(msg, cls = '') {
@@ -186,7 +167,7 @@ function setSyncStatus(msg, cls = '') {
 async function syncLoad() {
   try {
     const res = await fetch(`${API_BASE}/api/state`, { headers: apiHeaders() });
-    if (res.status === 401) { showPasswordGate(); return false; }
+    if (res.status === 401) { Auth.lost(); return false; }
     if (!res.ok) return false;
     const { state: remote, updatedAt } = await res.json();
     if (remote) {
@@ -202,7 +183,6 @@ async function syncLoad() {
 async function syncSave() {
   clearTimeout(syncSaveTimer);
   syncSaveTimer = null;
-  if (!syncPassword) return;
   setSyncStatus('Saving…');
   try {
     const res = await fetch(`${API_BASE}/api/state`, {
@@ -210,7 +190,7 @@ async function syncSave() {
       headers: apiHeaders(),
       body: JSON.stringify({ state }),
     });
-    if (res.status === 401) { showPasswordGate(); return; }
+    if (res.status === 401) { Auth.lost(); return; }
     if (!res.ok) { setSyncStatus('Save failed', 'error'); return; }
     const { updatedAt } = await res.json();
     lastSyncedAt = updatedAt;
@@ -224,7 +204,6 @@ function scheduleSyncSave() {
 }
 
 async function syncPoll() {
-  if (!syncPassword) return;
   try {
     const res = await fetch(`${API_BASE}/api/state`, { headers: apiHeaders() });
     if (!res.ok) return;
@@ -246,58 +225,6 @@ async function syncPoll() {
 function startSyncPoll() {
   clearInterval(syncPollTimer);
   syncPollTimer = setInterval(syncPoll, SYNC_INTERVAL_MS);
-}
-
-// ── Password gate ─────────────────────────────────────────────────────────────
-
-function showPasswordGate() {
-  syncPassword = '';
-  localStorage.removeItem(pwKey());
-  localStorage.removeItem(pwTsKey());
-  document.getElementById('password-overlay').classList.remove('hidden');
-  setTimeout(() => document.getElementById('password-input').focus(), 50);
-}
-
-function hidePasswordGate() {
-  document.getElementById('password-overlay').classList.add('hidden');
-}
-
-async function submitPassword() {
-  const input = document.getElementById('password-input');
-  const errEl = document.getElementById('password-error');
-  const pw    = input.value.trim();
-  if (!pw) return;
-  const btn = document.getElementById('password-submit');
-  btn.disabled = true;
-  try {
-    const res = await fetch(`${API_BASE}/api/state`, {
-      headers: { 'Content-Type': 'application/json', 'X-Trip-Password': pw, 'X-Trip-Id': tripId },
-    });
-    if (res.status === 401) {
-      errEl.textContent = 'Wrong password. Try again.';
-      errEl.classList.remove('hidden');
-      input.value = '';
-      input.focus();
-      return;
-    }
-    syncPassword = pw;
-    localStorage.setItem(pwKey(), pw);
-    localStorage.setItem(pwTsKey(), Date.now().toString());
-    const { state: remote, updatedAt } = await res.json();
-    if (remote) {
-      state = remote;
-      migrateState();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    }
-    lastSyncedAt = updatedAt;
-    hidePasswordGate();
-    enterTrip();
-  } catch {
-    errEl.textContent = 'Could not reach the server. Try again.';
-    errEl.classList.remove('hidden');
-  } finally {
-    btn.disabled = false;
-  }
 }
 
 // ── UI state (not persisted) ──────────────────────────────────────────────────
@@ -1463,7 +1390,7 @@ async function prefetchAllRouteKeys(signal) {
   try {
     const res = await fetch(`${API_BASE}/api/routes/bulk`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Trip-Password': syncPassword, 'X-Trip-Id': tripId },
+      headers: apiHeaders(),
       body: JSON.stringify({ keys: uncachedKeys }),
       signal,
     });
@@ -3460,20 +3387,10 @@ btnTheme.addEventListener('click', () => {
 
 applyTheme();
 
-// Wire up sync status element and password gate events
+// Wire up sync status element and sign-out
 syncStatusEl = document.getElementById('sync-status');
 
-document.getElementById('password-submit').addEventListener('click', submitPassword);
-document.getElementById('password-input').addEventListener('keydown', e => {
-  if (e.key === 'Enter') submitPassword();
-});
-document.getElementById('btn-logout').addEventListener('click', () => {
-  localStorage.removeItem(pwKey());
-  localStorage.removeItem(pwTsKey());
-  syncPassword = '';
-  clearInterval(syncPollTimer);
-  showPasswordGate();
-});
+document.getElementById('btn-logout').addEventListener('click', () => Auth.signOut());
 
 // Clean up legacy localStorage route cache if present
 localStorage.removeItem('trip-osrm-cache');
@@ -3486,10 +3403,12 @@ async function showLandingPage() {
   document.getElementById('filter-bar').classList.add('hidden');
   document.getElementById('calendar-view').classList.add('hidden');
   document.getElementById('map-view').classList.add('hidden');
-  document.getElementById('password-overlay').classList.add('hidden');
+  document.getElementById('account-name').textContent = Auth.user ? `Hi, ${Auth.user.name}` : '';
+  document.getElementById('btn-signout-list').addEventListener('click', () => Auth.signOut());
 
   try {
-    const res = await fetch(`${API_BASE}/api/trips`);
+    const res = await fetch(`${API_BASE}/api/trips`, { headers: apiHeaders(false) });
+    if (res.status === 401) { Auth.lost(); return; }
     const { trips } = await res.json();
     const list = document.getElementById('trips-list');
     list.innerHTML = '';
@@ -3516,14 +3435,12 @@ async function showLandingPage() {
 
   document.getElementById('btn-create-trip').addEventListener('click', async () => {
     const nameEl  = document.getElementById('new-trip-name');
-    const pwEl    = document.getElementById('new-trip-password');
     const errEl   = document.getElementById('new-trip-error');
     const btn     = document.getElementById('btn-create-trip');
     const name    = nameEl.value.trim();
-    const password = pwEl.value.trim();
     errEl.classList.add('hidden');
-    if (!name || !password) {
-      errEl.textContent = 'Name and password are required.';
+    if (!name) {
+      errEl.textContent = 'Give the trip a name.';
       errEl.classList.remove('hidden');
       return;
     }
@@ -3531,8 +3448,8 @@ async function showLandingPage() {
     try {
       const res = await fetch(`${API_BASE}/api/trips`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, password }),
+        headers: apiHeaders(false),
+        body: JSON.stringify({ name }),
       });
       if (!res.ok) {
         const { error } = await res.json();
@@ -3541,9 +3458,6 @@ async function showLandingPage() {
         return;
       }
       const { id } = await res.json();
-      // Pre-store password so the trip loads immediately without a gate
-      localStorage.setItem(`trip-password-${id}`, password);
-      localStorage.setItem(`trip-password-ts-${id}`, Date.now().toString());
       window.location.href = `?trip=${id}`;
     } catch {
       errEl.textContent = 'Could not reach the server.';
@@ -3564,13 +3478,13 @@ function showTripName() {
 }
 async function loadListName() {
   try {
-    const { trips } = await (await fetch(`${API_BASE}/api/trips`)).json();
+    const { trips } = await (await fetch(`${API_BASE}/api/trips`, { headers: apiHeaders(false) })).json();
     listName = trips.find(t => t.id === tripId)?.name || '';
     showTripName();
   } catch { /* offline: keep what the trip itself says */ }
 }
 
-// First paint after the password is accepted. New trips (no dates yet) start at
+// First paint after sign-in. New trips (no dates yet) start at
 // "Where"; everything else opens on the plan.
 function enterTrip() {
   loadListName();
@@ -3581,21 +3495,16 @@ function enterTrip() {
   startSyncPoll();
 }
 
-// Bootstrap: render nothing until auth confirmed
+// Bootstrap: nothing loads until someone is signed in. Once they are, everyone
+// sees the trips list; a trip opens straight away.
 (async () => {
+  await Auth.ready();
+
   if (!tripId) {
     showLandingPage();
     return;
   }
 
-  if (syncPassword) {
-    const ok = await syncLoad();
-    if (ok) {
-      hidePasswordGate();
-      enterTrip();
-    }
-    // if not ok, syncLoad already called showPasswordGate()
-  } else {
-    showPasswordGate();
-  }
+  if (await syncLoad()) enterTrip();
+  else if (Auth.signedIn) showLandingPage(); // a trip that can't be opened: back to the list
 })();
