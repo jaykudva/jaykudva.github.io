@@ -8,6 +8,9 @@ const PORT = process.env.PORT || 3001;
 
 app.use(express.json());
 
+// Middleware for routes inside one trip (both are defined further down).
+const inTrip = [(req, res, next) => requireUser(req, res, next), (req, res, next) => requireTrip(req, res, next)];
+
 // Allow the static frontend (any localhost port + future prod domain)
 app.use(cors({
   origin: (origin, cb) => {
@@ -90,7 +93,7 @@ app.get('/api/route', async (req, res) => {
 // POST /api/routes/bulk  { keys: ["lat,lng->lat,lng", ...] }
 // Returns { results: { [key]: { distKm, driveMin, walkMin } } } for all keys found in cache.
 // Keys not in the DB are omitted — the client should fetch those individually via /api/route.
-app.post('/api/routes/bulk', requirePassword, async (req, res) => {
+app.post('/api/routes/bulk', inTrip, async (req, res) => {
   const { keys } = req.body;
   if (!Array.isArray(keys) || keys.length === 0) return res.json({ results: {} });
 
@@ -478,37 +481,118 @@ function getSupabase() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_KEY;
   if (!url || !key) return null;
-  return createClient(url, key);
+  // A fresh client per call that never keeps a session, so signing someone in
+  // can't leak their login into the client that does the privileged work.
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-async function requirePassword(req, res, next) {
-  const tripId = req.headers['x-trip-id'];
-  const pw     = req.headers['x-trip-password'];
-  if (!tripId) return res.status(400).json({ error: 'Missing X-Trip-Id header' });
+// ── Accounts ─────────────────────────────────────────────────────────────────
+// Accounts live in Supabase Auth. The browser never talks to Supabase itself:
+// it signs in through these routes and sends the access token it gets back as
+// "Authorization: Bearer <token>" on every other request.
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function publicUser(user) {
+  return { id: user.id, email: user.email, name: user.user_metadata?.name || user.email.split('@')[0] };
+}
+
+function sessionPayload(session, user) {
+  return {
+    session: { accessToken: session.access_token, refreshToken: session.refresh_token, expiresAt: session.expires_at },
+    user: publicUser(user),
+  };
+}
+
+// POST /api/auth/signup  { name, email, password }
+app.post('/api/auth/signup', async (req, res) => {
+  const name     = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const email    = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!name || name.length > 40)  return res.status(400).json({ error: 'Add your name (up to 40 characters).' });
+  if (!EMAIL_RE.test(email))      return res.status(400).json({ error: 'That email address doesn\'t look right.' });
+  if (password.length < 8 || password.length > 72) return res.status(400).json({ error: 'Use a password of 8 to 72 characters.' });
 
   const sb = getSupabase();
-  if (!sb) {
-    // Dev fallback: no Supabase configured — accept any request
-    req.tripId = tripId;
-    return next();
+  if (!sb) return res.status(500).json({ error: 'Database not configured' });
+
+  // Created already-confirmed: no email round trip while this is a friends-only app.
+  const created = await sb.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name } });
+  if (created.error) {
+    const taken = /already|registered|exists/i.test(created.error.message);
+    return res.status(taken ? 409 : 502).json({
+      error: taken ? 'There\'s already an account with that email. Try signing in.' : 'Could not create the account.',
+    });
   }
+  const signedIn = await sb.auth.signInWithPassword({ email, password });
+  if (signedIn.error) return res.status(502).json({ error: 'Account created, but signing in failed. Try signing in.' });
+  res.json(sessionPayload(signedIn.data.session, signedIn.data.user));
+});
 
-  const { data: trip } = await sb
-    .from('trips')
-    .select('password')
-    .eq('id', tripId)
-    .single();
+// POST /api/auth/login  { email, password }
+app.post('/api/auth/login', async (req, res) => {
+  const email    = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!email || !password) return res.status(400).json({ error: 'Enter your email and password.' });
 
-  if (!trip || trip.password !== pw) {
-    return res.status(401).json({ error: 'Wrong password' });
-  }
+  const sb = getSupabase();
+  if (!sb) return res.status(500).json({ error: 'Database not configured' });
 
-  req.tripId = tripId;
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) return res.status(401).json({ error: 'Wrong email or password.' });
+  res.json(sessionPayload(data.session, data.user));
+});
+
+// POST /api/auth/refresh  { refreshToken }
+app.post('/api/auth/refresh', async (req, res) => {
+  const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
+  if (!refreshToken) return res.status(400).json({ error: 'Missing refresh token' });
+
+  const sb = getSupabase();
+  if (!sb) return res.status(500).json({ error: 'Database not configured' });
+
+  const { data, error } = await sb.auth.refreshSession({ refresh_token: refreshToken });
+  if (error || !data.session) return res.status(401).json({ error: 'Session expired' });
+  res.json(sessionPayload(data.session, data.user));
+});
+
+// Signed-in people only. Sets req.user.
+async function requireUser(req, res, next) {
+  const sb = getSupabase();
+  if (!sb) return next(); // dev fallback: no Supabase configured, accept any request
+
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return res.status(401).json({ error: 'Sign in to continue' });
+
+  const { data, error } = await sb.auth.getUser(token);
+  if (error || !data?.user) return res.status(401).json({ error: 'Sign in to continue' });
+
+  req.user = data.user;
   next();
 }
 
-// GET /api/trips — public list of trip names
-app.get('/api/trips', async (req, res) => {
+// GET /api/auth/me — who am I (also how the page checks a saved session)
+app.get('/api/auth/me', requireUser, (req, res) => {
+  if (!req.user) return res.json({ user: null });
+  res.json({ user: publicUser(req.user) });
+});
+
+// A signed-in person working inside one trip (named in the X-Trip-Id header).
+// Every account can open every trip for now; invites come later.
+async function requireTrip(req, res, next) {
+  const tripId = req.headers['x-trip-id'];
+  if (!tripId) return res.status(400).json({ error: 'Missing X-Trip-Id header' });
+
+  const sb = getSupabase();
+  if (sb) {
+    const { data: trip } = await sb.from('trips').select('id').eq('id', tripId).maybeSingle();
+    if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  }
+  req.tripId = tripId;
+  next();
+}
+// GET /api/trips — every trip, for anyone signed in
+app.get('/api/trips', requireUser, async (req, res) => {
   const sb = getSupabase();
   if (!sb) return res.json({ trips: [] });
   const { data, error } = await sb
@@ -520,16 +604,14 @@ app.get('/api/trips', async (req, res) => {
 });
 
 // POST /api/trips — create a new trip
-app.post('/api/trips', async (req, res) => {
-  const { name, password } = req.body;
-  if (!name?.trim() || !password?.trim()) {
-    return res.status(400).json({ error: 'name and password are required' });
-  }
+app.post('/api/trips', requireUser, async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (!name || name.length > 80) return res.status(400).json({ error: 'Name must be 1 to 80 characters' });
   const sb = getSupabase();
   if (!sb) return res.status(500).json({ error: 'Database not configured' });
   const { data, error } = await sb
     .from('trips')
-    .insert({ name: name.trim(), password: password.trim() })
+    .insert({ name })
     .select('id')
     .single();
   if (error) return res.status(502).json({ error: error.message });
@@ -537,7 +619,7 @@ app.post('/api/trips', async (req, res) => {
 });
 
 // GET /api/state — fetch persisted trip state
-app.get('/api/state', requirePassword, async (req, res) => {
+app.get('/api/state', inTrip, async (req, res) => {
   const sb = getSupabase();
   if (!sb) return res.status(500).json({ error: 'Database not configured' });
 
@@ -552,7 +634,7 @@ app.get('/api/state', requirePassword, async (req, res) => {
 });
 
 // PUT /api/state — save trip state
-app.put('/api/state', requirePassword, async (req, res) => {
+app.put('/api/state', inTrip, async (req, res) => {
   const sb = getSupabase();
   if (!sb) return res.status(500).json({ error: 'Database not configured' });
 
@@ -576,7 +658,7 @@ app.put('/api/state', requirePassword, async (req, res) => {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // PATCH /api/trips/:id  { name }  — the name shown on the trips list
-app.patch('/api/trips/:id', requirePassword, async (req, res) => {
+app.patch('/api/trips/:id', inTrip, async (req, res) => {
   if (req.params.id !== req.tripId) return res.status(403).json({ error: 'Wrong trip' });
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   if (!name || name.length > 80) return res.status(400).json({ error: 'Name must be 1 to 80 characters' });
@@ -589,7 +671,7 @@ app.patch('/api/trips/:id', requirePassword, async (req, res) => {
 });
 
 // GET /api/meet — everyone's answers for this trip
-app.get('/api/meet', requirePassword, async (req, res) => {
+app.get('/api/meet', inTrip, async (req, res) => {
   const sb = getSupabase();
   if (!sb) return res.status(500).json({ error: 'Database not configured' });
 
@@ -605,7 +687,7 @@ app.get('/api/meet', requirePassword, async (req, res) => {
 });
 
 // PUT /api/meet/:personId  { places: {name: "love"|"open"|"no"}, dates: "YYYY-MM-DD"[], daysOff: int|null }
-app.put('/api/meet/:personId', requirePassword, async (req, res) => {
+app.put('/api/meet/:personId', inTrip, async (req, res) => {
   const sb = getSupabase();
   if (!sb) return res.status(500).json({ error: 'Database not configured' });
 
