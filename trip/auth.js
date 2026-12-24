@@ -77,7 +77,7 @@ const Auth = (() => {
     titleEl.textContent = invite ? `Join ${invite.tripName}` : up ? 'Make an account' : 'Welcome back';
     taglineEl.textContent = invite
       ? `${invite.inviterName || 'A friend'} invited you. ${up ? 'Make a free account to join.' : 'Sign in to join.'}`
-      : 'Where to next? Plan it together.';
+      : 'Plan the next one together.';
     submitEl.textContent = up ? (invite ? 'Create account & join' : 'Create account') : (invite ? 'Sign in & join' : 'Sign in');
     switchLabelEl.textContent = up ? 'Already have an account?' : 'New here?';
     switchEl.textContent = up ? 'Sign in' : 'Make an account';
