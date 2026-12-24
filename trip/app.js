@@ -3406,12 +3406,27 @@ async function showLandingPage() {
   document.getElementById('filter-bar').classList.add('hidden');
   document.getElementById('calendar-view').classList.add('hidden');
   document.getElementById('map-view').classList.add('hidden');
+
   document.getElementById('account-name').textContent = Auth.user ? `Hi, ${Auth.user.name}` : '';
   document.getElementById('btn-signout-list').addEventListener('click', () => Auth.signOut());
 
+  // Wired up before anything is fetched, so the button never waits on the list.
+  document.getElementById('btn-create-trip').addEventListener('click', () => {
+    Share.newTrip(async ({ name, tabs }) => {
+      const res = await fetch(`${API_BASE}/api/trips`, {
+        method: 'POST', headers: apiHeaders(false), body: JSON.stringify({ name, tabs }),
+      });
+      if (res.status === 401) { Auth.lost(); return { error: 'Your session ended. Try again.' }; }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { error: data.error || 'Could not create the trip.' };
+      window.location.href = `?t=${data.id}`;
+      return { ok: true };
+    });
+  });
+
   try {
-    const res = await fetch(`${API_BASE}/api/trips`, { headers: apiHeaders(false) });
-    if (res.status === 401) { Auth.lost(); return; }
+    let res = await fetch(`${API_BASE}/api/trips`, { headers: apiHeaders(false) });
+    if (res.status === 401 && await Auth.lost()) res = await fetch(`${API_BASE}/api/trips`, { headers: apiHeaders(false) });
     const { trips } = await res.json();
     const list = document.getElementById('trips-list');
     list.innerHTML = '';
@@ -3435,42 +3450,6 @@ async function showLandingPage() {
   } catch {
     document.getElementById('trips-list').innerHTML = '<p class="no-trips">Could not load trips.</p>';
   }
-
-  document.getElementById('btn-create-trip').addEventListener('click', async () => {
-    const nameEl  = document.getElementById('new-trip-name');
-    const errEl   = document.getElementById('new-trip-error');
-    const btn     = document.getElementById('btn-create-trip');
-    const name    = nameEl.value.trim();
-    errEl.classList.add('hidden');
-    if (!name) {
-      errEl.textContent = 'Give the trip a name.';
-      errEl.classList.remove('hidden');
-      return;
-    }
-    // Which parts of the planner does this group want? (null: they backed out)
-    const tabs = await Share.chooseTabs(name);
-    if (!tabs) return;
-    btn.disabled = true;
-    try {
-      const res = await fetch(`${API_BASE}/api/trips`, {
-        method: 'POST',
-        headers: apiHeaders(false),
-        body: JSON.stringify({ name, tabs }),
-      });
-      if (!res.ok) {
-        const { error } = await res.json();
-        errEl.textContent = error || 'Failed to create trip.';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      const { id } = await res.json();
-      window.location.href = `?t=${id}`;
-    } catch {
-      errEl.textContent = 'Could not reach the server.';
-      errEl.classList.remove('hidden');
-      btn.disabled = false;
-    }
-  });
 }
 
 // The name given on the list page. The header uses it until someone renames the

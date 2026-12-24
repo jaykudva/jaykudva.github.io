@@ -71,16 +71,20 @@ const Share = (() => {
     return wrap;
   }
 
-  // The sheet that pops up when making a trip: big tiles, one per tab. Resolves
-  // with the chosen tabs, or null if they backed out.
-  function chooseTabs(tripName) {
-    const overlay = document.getElementById('tabs-modal-overlay');
-    const tiles   = document.getElementById('tabs-tiles');
-    const create  = document.getElementById('tabs-create');
-    const back    = document.getElementById('tabs-back');
+  // The sheet that pops up when making a trip: its name, and a big tile per tab.
+  // `create({ name, tabs })` does the actual work and returns { error } or { ok: true };
+  // an error is shown in the sheet and it stays open. Backing out leaves it untouched.
+  function newTrip(create) {
+    const overlay  = document.getElementById('tabs-modal-overlay');
+    const tiles    = document.getElementById('tabs-tiles');
+    const nameEl   = document.getElementById('tabs-name');
+    const errEl    = document.getElementById('tabs-error');
+    const createEl = document.getElementById('tabs-create');
+    const backEl   = document.getElementById('tabs-back');
     let chosen = TABS.map(t => t[0]);
 
-    document.getElementById('tabs-title').textContent = `What does ${tripName} need?`;
+    nameEl.value = '';
+    errEl.classList.add('hidden');
     const draw = () => tiles.replaceChildren(...TABS.map(([key, label]) => {
       const meta = TAB_INFO[key];
       const tile = h('button', { type: 'button', class: 'tab-tile' + (chosen.includes(key) ? ' on' : ''), 'aria-pressed': String(chosen.includes(key)), style: `--tile:${meta.color}` },
@@ -102,21 +106,32 @@ const Share = (() => {
     hydrateIcons(tiles);
     overlay.classList.remove('hidden');
     Motion.enter('#tabs-tiles .tab-tile');
-    setTimeout(() => create.focus(), 50);
+    setTimeout(() => nameEl.focus(), 60);
 
-    return new Promise(resolve => {
-      const finish = result => {
-        overlay.classList.add('hidden');
-        create.onclick = back.onclick = overlay.onclick = null;
-        document.removeEventListener('keydown', onKey);
-        resolve(result);
-      };
-      const onKey = e => { if (e.key === 'Escape') finish(null); };
-      document.addEventListener('keydown', onKey);
-      create.onclick  = () => finish(chosen);
-      back.onclick    = () => finish(null);
-      overlay.onclick = e => { if (e.target === overlay) finish(null); };
-    });
+    const close = () => {
+      overlay.classList.add('hidden');
+      createEl.onclick = backEl.onclick = overlay.onclick = nameEl.onkeydown = null;
+      document.removeEventListener('keydown', onKey);
+    };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+
+    const submit = async () => {
+      const name = nameEl.value.trim();
+      if (!name) { errEl.textContent = 'Give the trip a name.'; errEl.classList.remove('hidden'); nameEl.focus(); return; }
+      errEl.classList.add('hidden');
+      createEl.disabled = true;
+      let result;
+      try { result = await create({ name, tabs: chosen }); }
+      catch { result = { error: 'Could not reach the server. Try again.' }; }
+      createEl.disabled = false;
+      if (result?.error) { errEl.textContent = result.error; errEl.classList.remove('hidden'); return; }
+      close();
+    };
+    createEl.onclick  = submit;
+    nameEl.onkeydown  = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+    backEl.onclick    = close;
+    overlay.onclick   = e => { if (e.target === overlay) close(); };
   }
 
   // A button that asks "sure?" on the first press and acts on the second.
@@ -284,7 +299,7 @@ const Share = (() => {
   }
 
   return {
-    TABS, load, open, join, tabPicks, chooseTabs, onChange: null,
+    TABS, load, open, join, tabPicks, newTrip, onChange: null,
     get info() { return info; },
   };
 })();
