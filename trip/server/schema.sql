@@ -30,6 +30,9 @@ create table public.app_trip_invites (
   used_by    uuid references auth.users(id) on delete set null,
   used_at    timestamptz,
   revoked_at timestamptz,
+  person_id  text check (char_length(person_id) <= 64),  -- the person in the plan this invite is for
+  email      text check (char_length(email) <= 254),     -- where it was sent, if it was emailed
+  emailed_at timestamptz,
   created_at timestamptz not null default now()
 );
 create index app_trip_invites_trip_idx on public.app_trip_invites (trip_id);
