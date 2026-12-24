@@ -32,7 +32,7 @@
     <nav class="seg header-tabs" aria-label="Views">
       <button class="tab-btn" data-tab="where">Where</button>
       <button class="tab-btn" data-tab="when">When</button>
-      <button class="tab-btn active" data-tab="calendar">Plan</button>
+      <button class="tab-btn active" data-tab="calendar">Itinerary</button>
       <button class="tab-btn" data-tab="map">Map</button>
     </nav>
     <div class="header-right">
@@ -374,13 +374,24 @@
         <label>Name</label>
         <input id="new-trip-name" type="text" placeholder="e.g. Tokyo 2027" />
       </div>
-      <div class="form-group">
-        <label>What does this trip need?</label>
-        <div id="new-trip-tabs"></div>
-      </div>
       <div id="new-trip-error" class="password-error hidden"></div>
       <button id="btn-create-trip" class="btn-primary" >Create trip</button>
-      <p class="legacy-note">Looking for a trip with a shared password? <a href="legacy/">Open the original planner</a>.</p>
+      <p class="legacy-note">Looking for a trip with a shared password? <a href="legacy/">Use the legacy trip password system here</a>.</p>
+    </div>
+  </div>
+
+  <!-- ── What does the new trip need? ── -->
+  <div id="tabs-modal-overlay" class="hidden">
+    <div id="tabs-modal" role="dialog" aria-modal="true" aria-labelledby="tabs-title">
+      <h3 id="tabs-title">What does this trip need?</h3>
+      <p class="share-hint">Pick the parts you'll use. You can change this later.</p>
+      <div id="tabs-tiles"></div>
+      <div class="modal-actions">
+        <div class="modal-actions-right">
+          <button id="tabs-back" class="btn-ghost" type="button">Back</button>
+          <button id="tabs-create" class="btn-primary" type="button">Create trip</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -432,6 +443,7 @@
         <button id="auth-submit" class="btn-primary" type="submit">Sign in</button>
       </form>
       <p class="auth-switch"><span id="auth-switch-label">New here?</span> <button id="auth-switch" class="link-btn" type="button">Make an account</button></p>
+      <p class="legacy-note">Looking for a trip with a shared password? <a href="legacy/">Use the legacy trip password system here</a>.</p>
     </div>
   </div>
 

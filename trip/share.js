@@ -7,7 +7,15 @@
 
 const Share = (() => {
   // The tab names the server stores, and the view each one opens.
-  const TABS = [['where', 'Where'], ['when', 'When'], ['plan', 'Plan'], ['map', 'Map']];
+  const TABS = [['where', 'Where'], ['when', 'When'], ['plan', 'Itinerary'], ['map', 'Map']];
+
+  // What each tab is for, shown when choosing a new trip's tabs.
+  const TAB_INFO = {
+    where: { icon: 'globe',    color: '#1a86ff', blurb: 'Everyone picks the countries they\'d go to.' },
+    when:  { icon: 'calendar', color: '#ff8a1f', blurb: 'Find the dates that work for the group.' },
+    plan:  { icon: 'list',     color: '#8b5cf6', blurb: 'Lay out each day, hour by hour.' },
+    map:   { icon: 'pin',      color: '#16b364', blurb: 'See every stop and stay on a map.' },
+  };
 
   let info = null; // { id, name, tabs, role, members } for the open trip
 
@@ -61,6 +69,54 @@ const Share = (() => {
     };
     draw(selected);
     return wrap;
+  }
+
+  // The sheet that pops up when making a trip: big tiles, one per tab. Resolves
+  // with the chosen tabs, or null if they backed out.
+  function chooseTabs(tripName) {
+    const overlay = document.getElementById('tabs-modal-overlay');
+    const tiles   = document.getElementById('tabs-tiles');
+    const create  = document.getElementById('tabs-create');
+    const back    = document.getElementById('tabs-back');
+    let chosen = TABS.map(t => t[0]);
+
+    document.getElementById('tabs-title').textContent = `What does ${tripName} need?`;
+    const draw = () => tiles.replaceChildren(...TABS.map(([key, label]) => {
+      const meta = TAB_INFO[key];
+      const tile = h('button', { type: 'button', class: 'tab-tile' + (chosen.includes(key) ? ' on' : ''), 'aria-pressed': String(chosen.includes(key)), style: `--tile:${meta.color}` },
+        h('span', { class: 'tab-tile-icon', 'data-icon': meta.icon, 'data-size': '22' }),
+        h('strong', {}, label),
+        h('small', {}, meta.blurb),
+        h('span', { class: 'tab-tile-check', 'data-icon': 'check', 'data-size': '14' }));
+      tile.addEventListener('click', () => {
+        const on = chosen.includes(key);
+        if (on && chosen.length === 1) { toast('A trip needs at least one tab.'); return; }
+        chosen = TABS.map(t => t[0]).filter(k => (k === key ? !on : chosen.includes(k)));
+        tile.classList.toggle('on', !on);
+        tile.setAttribute('aria-pressed', String(!on));
+        Motion.pop(tile);
+      });
+      return tile;
+    }));
+    draw();
+    hydrateIcons(tiles);
+    overlay.classList.remove('hidden');
+    Motion.enter('#tabs-tiles .tab-tile');
+    setTimeout(() => create.focus(), 50);
+
+    return new Promise(resolve => {
+      const finish = result => {
+        overlay.classList.add('hidden');
+        create.onclick = back.onclick = overlay.onclick = null;
+        document.removeEventListener('keydown', onKey);
+        resolve(result);
+      };
+      const onKey = e => { if (e.key === 'Escape') finish(null); };
+      document.addEventListener('keydown', onKey);
+      create.onclick  = () => finish(chosen);
+      back.onclick    = () => finish(null);
+      overlay.onclick = e => { if (e.target === overlay) finish(null); };
+    });
   }
 
   // A button that asks "sure?" on the first press and acts on the second.
@@ -228,7 +284,7 @@ const Share = (() => {
   }
 
   return {
-    TABS, load, open, join, tabPicks, onChange: null,
+    TABS, load, open, join, tabPicks, chooseTabs, onChange: null,
     get info() { return info; },
   };
 })();

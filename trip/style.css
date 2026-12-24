@@ -576,7 +576,7 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
 
 /* ── Trays (modals) ──────────────────────────────────────────────────────── */
 #modal-overlay, #flight-modal-overlay, #stays-modal-overlay,
-#home-modal-overlay, #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay {
+#home-modal-overlay, #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay, #tabs-modal-overlay {
   position: fixed;
   inset: 0;
   display: flex;
@@ -589,9 +589,9 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
   transition: opacity .2s ease, display .2s allow-discrete;
 }
 #modal-overlay.hidden, #flight-modal-overlay.hidden, #stays-modal-overlay.hidden,
-#home-modal-overlay.hidden, #destination-modal-overlay.hidden, #people-modal-overlay.hidden, #share-modal-overlay.hidden { opacity: 0; }
+#home-modal-overlay.hidden, #destination-modal-overlay.hidden, #people-modal-overlay.hidden, #share-modal-overlay.hidden, #tabs-modal-overlay.hidden { opacity: 0; }
 
-#modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal {
+#modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal, #tabs-modal {
   width: 480px;
   max-width: 100%;
   max-height: calc(100dvh - 32px);
@@ -607,13 +607,13 @@ body.dark .travel-badge-warn { background: #3b2610; color: #ffb066; }
 }
 #stays-modal    { width: 760px; }
 #home-modal, #destination-modal { width: 420px; }
-#modal > *, #flight-modal > *, #people-modal > *, #share-modal > *, #home-modal > *, #destination-modal > * { flex-shrink: 0; }
+#modal > *, #flight-modal > *, #people-modal > *, #share-modal > *, #tabs-modal > *, #home-modal > *, #destination-modal > * { flex-shrink: 0; }
 .hidden #modal, .hidden #flight-modal, .hidden #stays-modal, .hidden #home-modal,
-.hidden #destination-modal, .hidden #people-modal, .hidden #share-modal { transform: translateY(16px) scale(.97); }
+.hidden #destination-modal, .hidden #people-modal, .hidden #share-modal, .hidden #tabs-modal { transform: translateY(16px) scale(.97); }
 @starting-style {
   #modal-overlay, #flight-modal-overlay, #stays-modal-overlay, #home-modal-overlay,
-  #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay { opacity: 0; }
-  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal { transform: translateY(16px) scale(.97); }
+  #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay, #tabs-modal-overlay { opacity: 0; }
+  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal, #tabs-modal { transform: translateY(16px) scale(.97); }
 }
 h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 .password-error { font-size: 13px; font-weight: 600; color: var(--danger); }
@@ -858,11 +858,11 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 
   /* trays become bottom sheets */
   #modal-overlay, #flight-modal-overlay, #stays-modal-overlay,
-  #home-modal-overlay, #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay { align-items: flex-end; padding: 8px; }
-  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal { width: 100%; max-height: 90dvh; padding: 22px 18px 26px; }
-  .hidden #modal, .hidden #flight-modal, .hidden #stays-modal, .hidden #home-modal, .hidden #destination-modal, .hidden #people-modal, .hidden #share-modal { transform: translateY(100%); }
+  #home-modal-overlay, #destination-modal-overlay, #people-modal-overlay, #share-modal-overlay, #tabs-modal-overlay { align-items: flex-end; padding: 8px; }
+  #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal, #tabs-modal { width: 100%; max-height: 90dvh; padding: 22px 18px 26px; }
+  .hidden #modal, .hidden #flight-modal, .hidden #stays-modal, .hidden #home-modal, .hidden #destination-modal, .hidden #people-modal, .hidden #share-modal, .hidden #tabs-modal { transform: translateY(100%); }
   @starting-style {
-    #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal { transform: translateY(100%); }
+    #modal, #flight-modal, #stays-modal, #home-modal, #destination-modal, #people-modal, #share-modal, #tabs-modal { transform: translateY(100%); }
   }
   .form-row { flex-direction: column; }
   .fg-1, .fg-2 { flex: none; }
@@ -937,3 +937,17 @@ h3 { font-size: 22px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-property: opacity, color, background-color, visibility, display !important; }
 }
+
+/* ── Choosing a new trip's tabs ──────────────────────────────────────────── */
+#tabs-modal { width: 460px; }
+#tabs-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tab-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px; border-radius: 24px; background: var(--fill); color: var(--text); text-align: left; transition: background-color .2s ease, box-shadow .2s ease, translate .3s var(--ease-spring); }
+.tab-tile:hover { background: var(--fill-2); }
+.tab-tile.on { background: color-mix(in srgb, var(--tile) 13%, var(--surface)); box-shadow: inset 0 0 0 2px var(--tile), 0 4px 0 color-mix(in srgb, var(--tile) 70%, #000); translate: 0 -2px; }
+.tab-tile-icon { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-bottom: 8px; border-radius: 16px; background: var(--tile); color: #fff; transition: transform .45s var(--ease-spring), border-radius .45s var(--ease-spring); }
+.tab-tile.on .tab-tile-icon { transform: rotate(-8deg) scale(1.08); border-radius: 50%; }
+.tab-tile strong { font-size: 17px; font-weight: 800; }
+.tab-tile small { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--text-muted); }
+.tab-tile-check { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--tile); color: #fff; opacity: 0; transform: scale(.4); transition: opacity .15s ease, transform .4s var(--ease-spring); }
+.tab-tile.on .tab-tile-check { opacity: 1; transform: scale(1); }
+@media (max-width: 380px) { #tabs-tiles { grid-template-columns: 1fr; } }

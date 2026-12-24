@@ -3436,9 +3436,6 @@ async function showLandingPage() {
     document.getElementById('trips-list').innerHTML = '<p class="no-trips">Could not load trips.</p>';
   }
 
-  let newTabs = Share.TABS.map(t => t[0]);
-  document.getElementById('new-trip-tabs').replaceChildren(Share.tabPicks(newTabs, next => { newTabs = next; }));
-
   document.getElementById('btn-create-trip').addEventListener('click', async () => {
     const nameEl  = document.getElementById('new-trip-name');
     const errEl   = document.getElementById('new-trip-error');
@@ -3450,12 +3447,15 @@ async function showLandingPage() {
       errEl.classList.remove('hidden');
       return;
     }
+    // Which parts of the planner does this group want? (null: they backed out)
+    const tabs = await Share.chooseTabs(name);
+    if (!tabs) return;
     btn.disabled = true;
     try {
       const res = await fetch(`${API_BASE}/api/trips`, {
         method: 'POST',
         headers: apiHeaders(false),
-        body: JSON.stringify({ name, tabs: newTabs }),
+        body: JSON.stringify({ name, tabs }),
       });
       if (!res.ok) {
         const { error } = await res.json();
