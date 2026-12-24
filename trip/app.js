@@ -3490,10 +3490,35 @@ function firstAllowedTab(preferred) {
   return ['calendar', 'map', 'where', 'when'].find(tabAllowed) || 'calendar';
 }
 
+// Everyone on a trip is a person in it. You're added the first time you open it, or
+// you take over a person the owner already added under your name. Where and When
+// then start as you.
+function ensureSelfPerson() {
+  const user = Auth.user;
+  if (!user || !state.people) return;
+  let mine = state.people.find(p => p.userId === user.id);
+  if (!mine) {
+    const name = user.name.trim();
+    mine = state.people.find(p => !p.userId && p.name.trim().toLowerCase() === name.toLowerCase());
+    if (mine) mine.userId = user.id;
+    else {
+      const base = slugify(name) || 'me';
+      let id = base, n = 1;
+      while (state.people.some(p => p.id === id)) id = `${base}_${n++}`;
+      mine = { id, name, color: nextPersonColor(), userId: user.id };
+      state.people.push(mine);
+    }
+    save();
+  }
+  const meKey = `trip-me-${tripId}`;
+  if (!localStorage.getItem(meKey)) localStorage.setItem(meKey, mine.id);
+}
+
 // First paint after sign-in. New trips (no dates yet) start at
 // "Where"; everything else opens on the plan.
 function enterTrip() {
   applyTripInfo(Share.info);
+  ensureSelfPerson();
   updateHomeButton();
   updateDestinationButton();
   if (tabAllowed('where') || tabAllowed('when')) Meet.load();
