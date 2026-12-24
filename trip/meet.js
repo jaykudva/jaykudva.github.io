@@ -704,7 +704,7 @@ const Meet = (() => {
       viewMonth = Math.max(0, Math.min(MONTHS_AHEAD - 1, viewMonth + Number(btn.dataset.move)));
       render();
     }));
-    view.querySelector('.month-all').addEventListener('click', () => toggleDates(monthList()[viewMonth].open));
+    view.querySelector('.month-all').addEventListener('click', () => toggleDates(monthList()[viewMonth ?? 0].open)); // null until someone navigates or answers: the first month
 
     const strip = view.querySelector('.month-strip');
     monthList().forEach((month, i) => {
