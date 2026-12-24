@@ -397,8 +397,15 @@ const Meet = (() => {
     }
     const feature = geo && featureFor(key);
     if (!feature) return;
+    // Centre the map on the place straight away (no lookup to press): the middle of the
+    // country or state, zoomed out far enough to show most of it.
     const [lng, lat] = d3.geoCentroid(feature);
-    pendingDestLocation = { lat, lng, address: placeLabel(key) };
+    const [[west, south], [east, north]] = d3.geoBounds(feature);
+    const span = Math.max(east >= west ? east - west : 360 - (west - east), (north - south) * 1.6, 1);
+    const zoom = Math.max(2, Math.min(8, Math.round(Math.log2(1400 / (span * 1.3)))));
+    pendingDestLocation = { lat, lng, address: placeLabel(key), zoom };
+    destLocStatus.className = 'location-status ok';
+    destLocStatus.textContent = `The map will start centered on ${placeLabel(key)}. Change the address any time and press the pin to re-center it.`;
   }
 
   // ── Globe drawing and gestures ─────────────────────────────────────────────

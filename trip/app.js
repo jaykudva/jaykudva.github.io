@@ -1953,7 +1953,7 @@ const MAPLIBRE_LEAFLET = 'https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-lea
 
 // Center priority: destination coords → home coords → world view.
 function defaultMapView() {
-  if (state.destination?.lat != null) return { center: [state.destination.lat, state.destination.lng], zoom: 14 };
+  if (state.destination?.lat != null) return { center: [state.destination.lat, state.destination.lng], zoom: state.destination.zoom || 14 };
   const home1 = getHomeForDay(1);
   if (home1)        return { center: [home1.lat, home1.lng], zoom: 14 };
   return { center: [20, 0], zoom: 2 };
@@ -2920,6 +2920,8 @@ destModalSave.addEventListener('click', () => {
     label, tz: destTzEl.value,
     lat: pendingDestLocation?.lat ?? state.destination?.lat ?? null,
     lng: pendingDestLocation?.lng ?? state.destination?.lng ?? null,
+    // How far to zoom when the map opens: a whole country or state, or (unset) a street address.
+    zoom: pendingDestLocation ? (pendingDestLocation.zoom ?? null) : (state.destination?.zoom ?? null),
     address: pendingDestLocation?.address ?? destAddressEl.value.trim() ?? null,
   };
   save();
