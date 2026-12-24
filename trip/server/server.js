@@ -8,9 +8,6 @@ const PORT = process.env.PORT || 3001;
 
 app.use(express.json());
 
-// Middleware for routes inside one trip (both are defined further down).
-const inTrip = [(req, res, next) => requireUser(req, res, next), (req, res, next) => requireTrip(req, res, next)];
-
 // Allow the static frontend (any localhost port + future prod domain)
 app.use(cors({
   origin: (origin, cb) => {
@@ -577,109 +574,286 @@ app.get('/api/auth/me', requireUser, (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
-// A signed-in person working inside one trip (named in the X-Trip-Id header).
-// Every account can open every trip for now; invites come later.
-async function requireTrip(req, res, next) {
-  const tripId = req.headers['x-trip-id'];
-  if (!tripId) return res.status(400).json({ error: 'Missing X-Trip-Id header' });
+// ── Trips, members, invites ──────────────────────────────────────────────────
+// Everyone who makes a trip owns it. Others get in only through an invite link the
+// owner makes, and then they are members. Every trip route checks that membership,
+// and a trip you're not in looks exactly like a trip that doesn't exist.
 
-  const sb = getSupabase();
-  if (sb) {
-    const { data: trip } = await sb.from('trips').select('id').eq('id', tripId).maybeSingle();
-    if (!trip) return res.status(404).json({ error: 'Trip not found' });
-  }
-  req.tripId = tripId;
+const crypto  = require('crypto');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TABS    = ['where', 'when', 'plan', 'map'];
+const INVITE_DAYS = 7;
+const MAX_OPEN_INVITES = 20;
+
+// The trip in the X-Trip-Id header ('header') or in the URL's :id ('param').
+// Sets req.tripId, req.role ('owner' | 'member') and req.trip.
+function tripAccess(where) {
+  return async (req, res, next) => {
+    const id = where === 'param' ? req.params.id : req.headers['x-trip-id'];
+    if (!id) return res.status(400).json({ error: 'Missing trip' });
+    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'Trip not found' });
+
+    const sb = getSupabase();
+    if (!sb || !req.user) return res.status(500).json({ error: 'Database not configured' });
+
+    const { data, error } = await sb
+      .from('app_trip_members')
+      .select('role, app_trips(id, name, tabs)')
+      .eq('trip_id', id)
+      .eq('user_id', req.user.id)
+      .maybeSingle();
+    if (error) return res.status(502).json({ error: error.message });
+    if (!data) return res.status(404).json({ error: 'Trip not found' });
+
+    req.tripId = id;
+    req.role   = data.role;
+    req.trip   = data.app_trips;
+    next();
+  };
+}
+// Function declarations (not consts) so routes defined earlier in the file can use them.
+function inTrip(req, res, next)      { requireUser(req, res, err => err ? next(err) : tripAccess('header')(req, res, next)); }
+function inTripParam(req, res, next) { requireUser(req, res, err => err ? next(err) : tripAccess('param')(req, res, next)); }
+function ownerOnly(req, res, next) {
+  if (req.role !== 'owner') return res.status(403).json({ error: 'Only the trip owner can do that.' });
   next();
 }
-// GET /api/trips — every trip, for anyone signed in
+
+function cleanName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return name && name.length <= 80 ? name : null;
+}
+function cleanTabs(value) {
+  if (!Array.isArray(value)) return null;
+  const tabs = TABS.filter(t => value.includes(t)); // keeps the app's own order, drops unknowns
+  return tabs.length ? tabs : null;
+}
+
+// GET /api/trips — the trips you belong to
 app.get('/api/trips', requireUser, async (req, res) => {
   const sb = getSupabase();
-  if (!sb) return res.json({ trips: [] });
+  if (!sb || !req.user) return res.json({ trips: [] });
   const { data, error } = await sb
-    .from('trips')
-    .select('id, name')
-    .order('created_at');
+    .from('app_trip_members')
+    .select('role, joined_at, app_trips(id, name, tabs)')
+    .eq('user_id', req.user.id)
+    .order('joined_at');
   if (error) return res.status(502).json({ error: error.message });
-  res.json({ trips: data || [] });
+  res.json({ trips: data.map(r => ({ id: r.app_trips.id, name: r.app_trips.name, tabs: r.app_trips.tabs, role: r.role })) });
 });
 
-// POST /api/trips — create a new trip
+// POST /api/trips  { name, tabs? } — make a trip; you own it
 app.post('/api/trips', requireUser, async (req, res) => {
-  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-  if (!name || name.length > 80) return res.status(400).json({ error: 'Name must be 1 to 80 characters' });
+  const name = cleanName(req.body?.name);
+  if (!name) return res.status(400).json({ error: 'Name must be 1 to 80 characters' });
+  const tabs = req.body?.tabs === undefined ? TABS : cleanTabs(req.body.tabs);
+  if (!tabs) return res.status(400).json({ error: 'Pick at least one tab' });
+
   const sb = getSupabase();
-  if (!sb) return res.status(500).json({ error: 'Database not configured' });
-  const { data, error } = await sb
-    .from('trips')
-    .insert({ name })
-    .select('id')
-    .single();
+  if (!sb || !req.user) return res.status(500).json({ error: 'Database not configured' });
+  const { data: trip, error } = await sb.from('app_trips').insert({ name, tabs }).select('id').single();
   if (error) return res.status(502).json({ error: error.message });
-  res.json({ id: data.id });
+
+  const { error: memberError } = await sb.from('app_trip_members').insert({ trip_id: trip.id, user_id: req.user.id, role: 'owner' });
+  if (memberError) {
+    await sb.from('app_trips').delete().eq('id', trip.id); // never leave a trip with no owner
+    return res.status(502).json({ error: memberError.message });
+  }
+  res.json({ id: trip.id });
 });
 
-// GET /api/state — fetch persisted trip state
-app.get('/api/state', inTrip, async (req, res) => {
+// GET /api/trips/:id — the trip, your role, and who is in it
+app.get('/api/trips/:id', inTripParam, async (req, res) => {
   const sb = getSupabase();
-  if (!sb) return res.status(500).json({ error: 'Database not configured' });
+  const { data: rows, error } = await sb
+    .from('app_trip_members').select('user_id, role, joined_at').eq('trip_id', req.tripId).order('joined_at');
+  if (error) return res.status(502).json({ error: error.message });
 
-  const { data, error } = await sb
-    .from('trip_state')
-    .select('state, updated_at')
-    .eq('id', req.tripId)
-    .maybeSingle();
+  const members = await Promise.all(rows.map(async r => {
+    const { data } = await sb.auth.admin.getUserById(r.user_id);
+    const user = data?.user;
+    return {
+      userId: r.user_id,
+      role:   r.role,
+      name:   user?.user_metadata?.name || user?.email?.split('@')[0] || 'Someone',
+      email:  req.role === 'owner' ? user?.email : undefined, // only the owner sees addresses
+      you:    r.user_id === req.user.id,
+    };
+  }));
+  res.json({ id: req.trip.id, name: req.trip.name, tabs: req.trip.tabs, role: req.role, members });
+});
 
+// PATCH /api/trips/:id  { name?, tabs? } — owner only
+app.patch('/api/trips/:id', inTripParam, ownerOnly, async (req, res) => {
+  const update = {};
+  if (req.body?.name !== undefined) {
+    const name = cleanName(req.body.name);
+    if (!name) return res.status(400).json({ error: 'Name must be 1 to 80 characters' });
+    update.name = name;
+  }
+  if (req.body?.tabs !== undefined) {
+    const tabs = cleanTabs(req.body.tabs);
+    if (!tabs) return res.status(400).json({ error: 'Pick at least one tab' });
+    update.tabs = tabs;
+  }
+  if (!Object.keys(update).length) return res.status(400).json({ error: 'Nothing to change' });
+
+  const { error } = await getSupabase().from('app_trips').update(update).eq('id', req.tripId);
+  if (error) return res.status(502).json({ error: error.message });
+  res.json({ ok: true, ...update });
+});
+
+// DELETE /api/trips/:id — owner only; takes the plan, answers and invites with it
+app.delete('/api/trips/:id', inTripParam, ownerOnly, async (req, res) => {
+  const { error } = await getSupabase().from('app_trips').delete().eq('id', req.tripId);
+  if (error) return res.status(502).json({ error: error.message });
+  res.json({ ok: true });
+});
+
+// DELETE /api/trips/:id/members/:userId — the owner removes someone, or you leave
+app.delete('/api/trips/:id/members/:userId', inTripParam, async (req, res) => {
+  const { userId } = req.params;
+  if (!UUID_RE.test(userId)) return res.status(404).json({ error: 'Not in this trip' });
+  const leaving = userId === req.user.id;
+  if (!leaving && req.role !== 'owner') return res.status(403).json({ error: 'Only the trip owner can remove people.' });
+  if (leaving && req.role === 'owner') {
+    return res.status(400).json({ error: 'Hand the trip to someone else first, or delete it.' });
+  }
+  const { error } = await getSupabase().from('app_trip_members').delete().eq('trip_id', req.tripId).eq('user_id', userId);
+  if (error) return res.status(502).json({ error: error.message });
+  res.json({ ok: true });
+});
+
+// POST /api/trips/:id/owner  { userId } — hand the trip to another member
+app.post('/api/trips/:id/owner', inTripParam, ownerOnly, async (req, res) => {
+  const userId = req.body?.userId;
+  if (!UUID_RE.test(userId || '') || userId === req.user.id) return res.status(400).json({ error: 'Pick another member' });
+  const sb = getSupabase();
+  const { data: target } = await sb.from('app_trip_members').select('user_id').eq('trip_id', req.tripId).eq('user_id', userId).maybeSingle();
+  if (!target) return res.status(404).json({ error: 'That person is not in this trip' });
+
+  // One owner at a time: step down first, then promote; undo the first step if the second fails.
+  const down = await sb.from('app_trip_members').update({ role: 'member' }).eq('trip_id', req.tripId).eq('user_id', req.user.id);
+  if (down.error) return res.status(502).json({ error: down.error.message });
+  const up = await sb.from('app_trip_members').update({ role: 'owner' }).eq('trip_id', req.tripId).eq('user_id', userId);
+  if (up.error) {
+    await sb.from('app_trip_members').update({ role: 'owner' }).eq('trip_id', req.tripId).eq('user_id', req.user.id);
+    return res.status(502).json({ error: up.error.message });
+  }
+  res.json({ ok: true });
+});
+
+// ── Invites ──
+
+const openInvites = (sb, columns = 'id, token, expires_at') => sb.from('app_trip_invites').select(columns)
+  .is('used_at', null).is('revoked_at', null).gt('expires_at', new Date().toISOString());
+
+// POST /api/trips/:id/invites — a single-use link that works for 7 days
+app.post('/api/trips/:id/invites', inTripParam, ownerOnly, async (req, res) => {
+  const sb = getSupabase();
+  const { data: open } = await openInvites(sb).eq('trip_id', req.tripId);
+  if ((open || []).length >= MAX_OPEN_INVITES) return res.status(429).json({ error: 'Too many open invites. Revoke a few first.' });
+
+  const token = crypto.randomBytes(24).toString('base64url');
+  const expiresAt = new Date(Date.now() + INVITE_DAYS * 86400000).toISOString();
+  const { data, error } = await sb.from('app_trip_invites')
+    .insert({ trip_id: req.tripId, token, created_by: req.user.id, expires_at: expiresAt })
+    .select('id').single();
+  if (error) return res.status(502).json({ error: error.message });
+  res.json({ id: data.id, token, expiresAt });
+});
+
+// GET /api/trips/:id/invites — links that can still be used
+app.get('/api/trips/:id/invites', inTripParam, ownerOnly, async (req, res) => {
+  const { data, error } = await openInvites(getSupabase()).eq('trip_id', req.tripId).order('expires_at');
+  if (error) return res.status(502).json({ error: error.message });
+  res.json({ invites: data.map(i => ({ id: i.id, token: i.token, expiresAt: i.expires_at })) });
+});
+
+// DELETE /api/trips/:id/invites/:inviteId — turn a link off
+app.delete('/api/trips/:id/invites/:inviteId', inTripParam, ownerOnly, async (req, res) => {
+  if (!UUID_RE.test(req.params.inviteId)) return res.status(404).json({ error: 'No such invite' });
+  const { error } = await getSupabase().from('app_trip_invites')
+    .update({ revoked_at: new Date().toISOString() }).eq('id', req.params.inviteId).eq('trip_id', req.tripId);
+  if (error) return res.status(502).json({ error: error.message });
+  res.json({ ok: true });
+});
+
+const NO_INVITE = { error: 'This invite link isn\'t valid any more. Ask for a new one.' };
+const TOKEN_RE  = /^[A-Za-z0-9_-]{16,64}$/;
+
+async function findOpenInvite(sb, token) {
+  if (!TOKEN_RE.test(token)) return null;
+  const { data } = await openInvites(sb, 'id, trip_id, app_trips(name)').eq('token', token).maybeSingle();
+  return data;
+}
+
+// GET /api/invites/:token — what you'd be joining
+app.get('/api/invites/:token', requireUser, async (req, res) => {
+  const sb = getSupabase();
+  if (!sb || !req.user) return res.status(500).json({ error: 'Database not configured' });
+  const invite = await findOpenInvite(sb, req.params.token);
+  if (!invite) return res.status(404).json(NO_INVITE);
+  res.json({ tripName: invite.app_trips.name });
+});
+
+// POST /api/invites/:token/accept — join the trip
+app.post('/api/invites/:token/accept', requireUser, async (req, res) => {
+  const sb = getSupabase();
+  if (!sb || !req.user) return res.status(500).json({ error: 'Database not configured' });
+  const invite = await findOpenInvite(sb, req.params.token);
+  if (!invite) return res.status(404).json(NO_INVITE);
+
+  const { data: already } = await sb.from('app_trip_members').select('user_id')
+    .eq('trip_id', invite.trip_id).eq('user_id', req.user.id).maybeSingle();
+  if (already) return res.json({ tripId: invite.trip_id }); // already in; the link isn't used up
+
+  // Claim the link first. Only one person can: the update matches only while it's unused.
+  const { data: claimed } = await sb.from('app_trip_invites')
+    .update({ used_by: req.user.id, used_at: new Date().toISOString() })
+    .eq('id', invite.id).is('used_at', null).is('revoked_at', null)
+    .select('id');
+  if (!claimed?.length) return res.status(404).json(NO_INVITE);
+
+  const { error } = await sb.from('app_trip_members').insert({ trip_id: invite.trip_id, user_id: req.user.id, role: 'member' });
+  if (error) {
+    await sb.from('app_trip_invites').update({ used_by: null, used_at: null }).eq('id', invite.id);
+    return res.status(502).json({ error: 'Could not join the trip. Try the link again.' });
+  }
+  res.json({ tripId: invite.trip_id });
+});
+
+// GET /api/state — the trip's plan
+app.get('/api/state', inTrip, async (req, res) => {
+  const { data, error } = await getSupabase()
+    .from('app_trip_state').select('state, updated_at').eq('trip_id', req.tripId).maybeSingle();
   if (error) return res.status(502).json({ error: error.message });
   res.json({ state: data?.state ?? null, updatedAt: data?.updated_at ?? null });
 });
 
-// PUT /api/state — save trip state
+// PUT /api/state — save the plan (any member)
 app.put('/api/state', inTrip, async (req, res) => {
-  const sb = getSupabase();
-  if (!sb) return res.status(500).json({ error: 'Database not configured' });
-
   const { state } = req.body;
   if (!state) return res.status(400).json({ error: 'Missing state' });
 
-  const { data, error } = await sb
-    .from('trip_state')
-    .upsert({ id: req.tripId, state, updated_at: new Date().toISOString() })
-    .select('updated_at')
-    .single();
-
+  const { data, error } = await getSupabase()
+    .from('app_trip_state')
+    .upsert({ trip_id: req.tripId, state, updated_at: new Date().toISOString() })
+    .select('updated_at').single();
   if (error) return res.status(502).json({ error: error.message });
   res.json({ ok: true, updatedAt: data.updated_at });
 });
 
-// ── where2meet / when2meet ──────────────────────────────────────────────────
+// ── where2meet / when2meet ──
 // One row per person, so people answering at the same time never overwrite each
-// other (unlike trip_state, which is saved as a whole document).
+// other (unlike the plan, which is saved as a whole document).
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// PATCH /api/trips/:id  { name }  — the name shown on the trips list
-app.patch('/api/trips/:id', inTrip, async (req, res) => {
-  if (req.params.id !== req.tripId) return res.status(403).json({ error: 'Wrong trip' });
-  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-  if (!name || name.length > 80) return res.status(400).json({ error: 'Name must be 1 to 80 characters' });
-
-  const sb = getSupabase();
-  if (!sb) return res.json({ ok: true });
-  const { error } = await sb.from('trips').update({ name }).eq('id', req.tripId);
-  if (error) return res.status(500).json({ error: error.message });
-  res.json({ ok: true });
-});
-
 // GET /api/meet — everyone's answers for this trip
 app.get('/api/meet', inTrip, async (req, res) => {
-  const sb = getSupabase();
-  if (!sb) return res.status(500).json({ error: 'Database not configured' });
-
-  const { data, error } = await sb
-    .from('trip_meet_prefs')
-    .select('person_id, places, dates, days_off')
-    .eq('trip_id', req.tripId);
-
+  const { data, error } = await getSupabase()
+    .from('app_trip_meet_prefs').select('person_id, places, dates, days_off').eq('trip_id', req.tripId);
   if (error) return res.status(502).json({ error: error.message });
   res.json({
     prefs: data.map(r => ({ personId: r.person_id, places: r.places, dates: r.dates, daysOff: r.days_off })),
@@ -688,9 +862,6 @@ app.get('/api/meet', inTrip, async (req, res) => {
 
 // PUT /api/meet/:personId  { places: {name: "love"|"open"|"no"}, dates: "YYYY-MM-DD"[], daysOff: int|null }
 app.put('/api/meet/:personId', inTrip, async (req, res) => {
-  const sb = getSupabase();
-  if (!sb) return res.status(500).json({ error: 'Database not configured' });
-
   const { personId } = req.params;
   const { places, dates, daysOff } = req.body || {};
   const valid =
@@ -701,7 +872,7 @@ app.put('/api/meet/:personId', inTrip, async (req, res) => {
     (daysOff === null || (Number.isInteger(daysOff) && daysOff >= 0 && daysOff <= 60));
   if (!valid) return res.status(400).json({ error: 'Invalid preferences' });
 
-  const { error } = await sb.from('trip_meet_prefs').upsert({
+  const { error } = await getSupabase().from('app_trip_meet_prefs').upsert({
     trip_id: req.tripId, person_id: personId,
     places, dates, days_off: daysOff, updated_at: new Date().toISOString(),
   });
@@ -715,7 +886,7 @@ app.get('/api/health', async (req, res) => {
   const sb = getSupabase();
   if (!sb) return res.status(500).json({ ok: false });
 
-  const results = await Promise.all(['trips', 'trip_state', 'route_cache'].map(table =>
+  const results = await Promise.all(['app_trips', 'app_trip_state', 'route_cache'].map(table =>
     sb.from(table).select('*', { count: 'exact', head: true })
   ));
   const ok = results.every(r => !r.error);
