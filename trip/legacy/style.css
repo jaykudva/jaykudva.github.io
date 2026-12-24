@@ -884,3 +884,7 @@ h3 { font-size: 22px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-property: opacity, color, background-color, visibility, display !important; }
 }
+
+.legacy-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px 0 8px; margin-bottom: 8px; border-radius: 999px; background: var(--fill); color: var(--text); font-size: 14px; font-weight: 700; text-decoration: none; transition: background-color .15s ease, transform .2s ease; }
+.legacy-back:hover { background: var(--fill-2); }
+.legacy-back:active { transform: scale(.96); }
