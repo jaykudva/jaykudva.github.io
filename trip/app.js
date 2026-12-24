@@ -3518,7 +3518,7 @@ async function showLandingPage() {
     const list = document.getElementById('trips-list');
     list.innerHTML = '';
     if (!trips.length) {
-      list.innerHTML = '<p class="no-trips">No trips yet. Create one below.</p>';
+      list.innerHTML = '<p class="no-trips">No trips yet. Where to first?</p>';
     } else {
       for (const trip of trips) {
         const a = document.createElement('a');
@@ -3529,7 +3529,13 @@ async function showLandingPage() {
         mono.className = 'trip-mono';
         mono.style.background = `hsl(${hue} 68% 52%)`;
         mono.textContent = trip.name.trim().charAt(0).toUpperCase();
-        a.append(mono, document.createTextNode(trip.name));
+        const go = document.createElement('span');
+        go.className = 'trip-go';
+        go.innerHTML = icon('plane', 18);
+        const label = document.createElement('span');
+        label.className = 'trip-name';
+        label.textContent = trip.name;
+        a.append(mono, label, go);
         list.appendChild(a);
       }
       Motion.enter('#trips-list .trip-card');

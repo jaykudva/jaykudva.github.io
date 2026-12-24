@@ -367,9 +367,18 @@
         <span id="account-name" class="account-name"></span>
         <button id="btn-signout-list" class="btn-ghost">Sign out</button>
       </div>
+      <div class="route-mark" aria-hidden="true">
+        <svg viewBox="0 0 240 70" width="240" height="70" fill="none">
+          <path d="M18 58 C 70 -8, 170 -8, 222 58" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 9"/>
+          <circle cx="18" cy="58" r="6" fill="#1a86ff"/>
+          <path d="M222 63c0 0-10-11-10-19a10 10 0 1 1 20 0c0 8-10 19-10 19z" fill="#ff8a1f"/>
+          <circle cx="222" cy="44" r="3.5" fill="#fff"/>
+        </svg>
+        <svg class="route-plane" viewBox="0 0 32 32" width="28" height="28"><path d="M30 16 22 14 14 5h-4l5 9H7l-3-4H2l2 6-2 6h2l3-4h8l-5 9h4l8-9z" fill="#1a86ff"/></svg>
+      </div>
       <h1>Trips</h1>
       <div id="trips-list"></div>
-      <button id="btn-create-trip" class="btn-primary" type="button"><span data-icon="plus"></span>Create trip</button>
+      <button id="btn-create-trip" class="btn-primary" type="button"><span data-icon="plane"></span>Create trip</button>
       <p class="legacy-note">Can't find your trip? <a href="legacy/">Use the legacy trip password system here</a>.</p>
     </div>
   </div>
@@ -413,7 +422,15 @@
   <!-- ── Invite link ── -->
   <div id="join-view" class="hidden">
     <div id="join-card">
-      <div class="auth-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="route-mark" aria-hidden="true">
+        <svg viewBox="0 0 240 70" width="240" height="70" fill="none">
+          <path d="M18 58 C 70 -8, 170 -8, 222 58" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 9"/>
+          <circle cx="18" cy="58" r="6" fill="#1a86ff"/>
+          <path d="M222 63c0 0-10-11-10-19a10 10 0 1 1 20 0c0 8-10 19-10 19z" fill="#ff8a1f"/>
+          <circle cx="222" cy="44" r="3.5" fill="#fff"/>
+        </svg>
+        <svg class="route-plane" viewBox="0 0 32 32" width="28" height="28"><path d="M30 16 22 14 14 5h-4l5 9H7l-3-4H2l2 6-2 6h2l3-4h8l-5 9h4l8-9z" fill="#1a86ff"/></svg>
+      </div>
       <h1 id="join-title" class="join-title">You're invited</h1>
       <p id="join-body" class="auth-tagline"></p>
       <button id="join-accept" class="btn-primary" type="button">Join trip</button>
@@ -424,9 +441,17 @@
   <!-- ── Sign in / sign up ── -->
   <div id="auth-view" class="hidden">
     <div id="auth-card">
-      <div class="auth-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="route-mark" aria-hidden="true">
+        <svg viewBox="0 0 240 70" width="240" height="70" fill="none">
+          <path d="M18 58 C 70 -8, 170 -8, 222 58" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 9"/>
+          <circle cx="18" cy="58" r="6" fill="#1a86ff"/>
+          <path d="M222 63c0 0-10-11-10-19a10 10 0 1 1 20 0c0 8-10 19-10 19z" fill="#ff8a1f"/>
+          <circle cx="222" cy="44" r="3.5" fill="#fff"/>
+        </svg>
+        <svg class="route-plane" viewBox="0 0 32 32" width="28" height="28"><path d="M30 16 22 14 14 5h-4l5 9H7l-3-4H2l2 6-2 6h2l3-4h8l-5 9h4l8-9z" fill="#1a86ff"/></svg>
+      </div>
       <h1 class="auth-brand">Trips</h1>
-      <p id="auth-tagline" class="auth-tagline">Plan the next one together.</p>
+      <p id="auth-tagline" class="auth-tagline">Where to next? Plan it together.</p>
       <h2 id="auth-title">Welcome back</h2>
       <form id="auth-form" novalidate>
         <div id="auth-name-row" class="form-group hidden">

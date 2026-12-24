@@ -774,15 +774,29 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 .link-btn:hover { color: var(--accent-h); text-decoration: underline; }
 
 /* ── Sign in / sign up ───────────────────────────────────────────────────── */
-#auth-view, #join-view { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; background: var(--bg); }
+#auth-view, #join-view { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; overflow-x: hidden; }
 #auth-view.hidden, #join-view.hidden { display: none; }
+#auth-view, #join-view { background: linear-gradient(180deg, #d9edff 0%, var(--bg) 60%); }
+body.dark #auth-view, body.dark #join-view { background: linear-gradient(180deg, #112741 0%, var(--bg) 60%); }
+#auth-view::before, #auth-view::after, #join-view::before, #join-view::after { content: ''; position: absolute; left: 0; width: 300px; height: 96px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0)); pointer-events: none; animation: cloud-drift 90s linear infinite; }
+#auth-view::before, #join-view::before { top: 9%; }
+#auth-view::after, #join-view::after { top: 24%; width: 220px; height: 70px; opacity: .8; animation-duration: 120s; animation-delay: -55s; }
+body.dark #auth-view::before, body.dark #auth-view::after, body.dark #join-view::before, body.dark #join-view::after { background: radial-gradient(closest-side, rgba(150, 190, 255, .16), rgba(150, 190, 255, 0)); }
+@keyframes cloud-drift { from { translate: -320px 0; } to { translate: calc(100vw + 20px) 0; } }
+#auth-card, #join-card { position: relative; z-index: 1; }
+#landing-view { background: linear-gradient(180deg, #eaf5ff 0, var(--bg) 340px); }
+body.dark #landing-view { background: linear-gradient(180deg, #112741 0, var(--bg) 340px); }
+.landing-inner .route-mark { margin-bottom: 0; }
+.trip-card .trip-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.trip-go { flex: none; display: flex; color: var(--text-muted); transition: translate .35s var(--ease-spring), color .2s ease; }
+@media (hover: hover) { .trip-card:hover .trip-go { translate: 5px -5px; color: var(--accent); } }
 #auth-card, #join-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
-.auth-mark { display: flex; gap: 8px; margin-bottom: 6px; }
-.auth-mark i { width: 22px; height: 22px; border-radius: 50%; animation: auth-bob 2.4s var(--ease-spring) infinite; }
-.auth-mark i:nth-child(1) { background: var(--cat-food); }
-.auth-mark i:nth-child(2) { background: var(--accent); animation-delay: .15s; }
-.auth-mark i:nth-child(3) { background: var(--cat-shopping); animation-delay: .3s; }
-@keyframes auth-bob { 0%, 55%, 100% { translate: 0 0; } 25% { translate: 0 -9px; } }
+.route-mark { position: relative; flex: none; width: 240px; height: 70px; margin-bottom: 4px; color: #8fc0ff; }
+.route-mark svg { display: block; }
+.route-plane { position: absolute; left: 0; top: 0; offset-path: path('M18 58 C 70 -8, 170 -8, 222 58'); offset-rotate: auto; animation: route-fly 6s cubic-bezier(.45, 0, .55, 1) infinite; filter: drop-shadow(0 3px 3px rgba(26, 134, 255, .3)); }
+@keyframes route-fly { 0% { offset-distance: 0%; opacity: 0; } 10% { opacity: 1; } 88% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+@supports not (offset-path: path('M0 0')) { .route-plane { display: none; } }
+body.dark .route-mark { color: #3d6396; }
 .auth-brand { font-size: 68px; line-height: 1; font-weight: 800; letter-spacing: -.03em; }
 .auth-tagline { font-size: 17px; font-weight: 600; color: var(--text-muted); margin-bottom: 22px; }
 #auth-title { font-size: 22px; font-weight: 800; letter-spacing: -.015em; margin-bottom: 2px; }
@@ -794,7 +808,7 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 #join-card .auth-tagline { color: var(--text); font-size: 22px; font-weight: 800; margin-bottom: 14px; }
 #join-card .btn-primary { height: 48px; }
 #join-card .btn-ghost { height: 44px; }
-@media (prefers-reduced-motion: reduce) { .auth-mark i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .route-plane { animation: none; offset-distance: 50%; } .sky-drift::before, #auth-view::before, #auth-view::after, #join-view::before, #join-view::after { animation: none; } }
 
 /* ── Tab picker and share sheet ──────────────────────────────────────────── */
 .tab-picks { display: flex; flex-wrap: wrap; gap: 8px; }
