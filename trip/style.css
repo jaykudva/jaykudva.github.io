@@ -951,3 +951,21 @@ h3 { font-size: 22px; }
 .tab-tile-check { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--tile); color: #fff; opacity: 0; transform: scale(.4); transition: opacity .15s ease, transform .4s var(--ease-spring); }
 .tab-tile.on .tab-tile-check { opacity: 1; transform: scale(1); }
 @media (max-width: 380px) { #tabs-tiles { grid-template-columns: 1fr; } }
+
+/* ── People ──────────────────────────────────────────────────────────────── */
+.pm-list { display: flex; flex-direction: column; gap: 6px; }
+.pm-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r-md); background: var(--fill); }
+.pm-avatar { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; font-size: 15px; font-weight: 800; }
+.pm-info { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.pm-info strong { font-size: 15px; font-weight: 800; }
+.pm-info small { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.pm-info small.pm-joined { color: var(--ok); }
+.pm-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.pm-actions .btn-quiet { background: var(--surface); }
+.pm-person-remove { width: 28px; height: 28px; border-radius: 50%; color: var(--text-muted); font-size: 18px; line-height: 1; background: transparent; }
+.pm-person-remove:hover { background: var(--fill-2); color: var(--danger); }
+.pm-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.pm-add .pm-add-input { flex: 1 1 140px; min-width: 0; }
+.pm-add-btn { height: 42px; padding: 0 20px; }
+.pm-invite-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -2px 0 4px 48px; }
+.pm-invite-form .pm-add-input { flex: 1 1 160px; min-width: 0; }

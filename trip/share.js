@@ -241,13 +241,30 @@ const Share = (() => {
   async function drawInvites(el) {
     const { ok, data } = await call('GET', `/api/trips/${tripId}/invites`);
     if (!ok) return;
-    el.replaceChildren(...data.invites.map(inv => h('div', { class: 'share-invite' },
+    // Invites made for a named person live on the People screen; this list is the generic links.
+    el.replaceChildren(...data.invites.filter(inv => !inv.personId).map(inv => h('div', { class: 'share-invite' },
       h('span', { class: 'share-invite-link' }, `…${inv.token.slice(-8)}`, h('small', {}, daysLeft(inv.expiresAt))),
       h('button', { type: 'button', class: 'btn-quiet', onclick: () => copy(inviteUrl(inv.token)) }, 'Copy'),
       h('button', { type: 'button', class: 'btn-quiet danger', onclick: async () => {
         await call('DELETE', `/api/trips/${tripId}/invites/${inv.id}`);
         drawInvites(el);
       } }, 'Revoke'))));
+  }
+
+  // ── For the People screen (owner only) ──
+
+  // Open invites for this trip: who each is for, where it was emailed, and its link.
+  async function openInvites() {
+    const { ok, data } = await call('GET', `/api/trips/${tripId}/invites`);
+    return ok ? data.invites : [];
+  }
+
+  // Invite a person from the plan. With an email it's sent there; either way you get a link back.
+  async function invitePerson(person, email) {
+    const { ok, data } = await call('POST', `/api/trips/${tripId}/invites`, {
+      personId: person.id, personName: person.name, email: email || undefined,
+    });
+    return ok ? { ok: true, ...data } : { ok: false, error: data.error || 'Could not make the invite.' };
   }
 
   async function open() {
@@ -278,7 +295,7 @@ const Share = (() => {
       go.classList.add('hidden');
       skip.textContent = 'See my trips';
     } else {
-      title.textContent = 'You\'re invited';
+      title.textContent = data.inviterName ? `${data.inviterName} invited you` : 'You\'re invited';
       body.textContent = data.tripName;
       go.classList.remove('hidden');
       skip.textContent = 'Not now';
@@ -293,13 +310,13 @@ const Share = (() => {
         go.disabled = false;
         if (!r.ok) { toast(r.data.error || 'Could not join. Try the link again.'); return; }
         view.classList.add('hidden');
-        resolve(r.data.tripId);
+        resolve({ tripId: r.data.tripId, personId: r.data.personId });
       };
     });
   }
 
   return {
-    TABS, load, open, join, tabPicks, newTrip, onChange: null,
+    TABS, load, open, join, tabPicks, newTrip, openInvites, invitePerson, inviteUrl, copyInvite: token => copy(inviteUrl(token)), daysLeft, onChange: null,
     get info() { return info; },
   };
 })();

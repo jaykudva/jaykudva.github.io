@@ -2952,70 +2952,156 @@ destModalOverlay.addEventListener('keydown', e => {
 const peopleModalOverlay = document.getElementById('people-modal-overlay');
 const peopleManagerContent = document.getElementById('people-manager-content');
 
+// Open invites for this trip, by person id. Only the owner can see or make them.
+let peopleInvites = [];
+const isOwner = () => Share.info?.role === 'owner';
+
 function renderPeopleManager() {
   peopleManagerContent.innerHTML = '';
   const people = state.people || [];
+  const owner = isOwner();
 
-  // Existing people as removable tags
-  const members = document.createElement('div');
-  members.className = 'pm-members';
+  const list = document.createElement('div');
+  list.className = 'pm-list';
   if (!people.length) {
-    const hint = document.createElement('span');
+    const hint = document.createElement('p');
     hint.className = 'no-people-hint';
-    hint.textContent = 'No people yet.';
-    members.appendChild(hint);
+    hint.textContent = 'No one here yet. Add the people coming on this trip.';
+    list.appendChild(hint);
   }
-  for (const person of people) {
-    const tag = document.createElement('span');
-    tag.className = 'pm-person-tag';
-    tag.style.setProperty('--chip-color', person.color || '#64748b');
-    const nameEl = document.createElement('span');
-    nameEl.textContent = person.name;
-    tag.appendChild(nameEl);
-    const removeBtn = document.createElement('button');
-    removeBtn.className = 'pm-person-remove';
-    removeBtn.textContent = '×';
-    removeBtn.title = `Remove ${person.name}`;
-    removeBtn.addEventListener('click', () => {
-      state.people = state.people.filter(p => p.id !== person.id);
-      save(); renderPeopleManager();
-    });
-    tag.appendChild(removeBtn);
-    members.appendChild(tag);
-  }
-  peopleManagerContent.appendChild(members);
+  for (const person of people) list.appendChild(personRow(person, owner));
+  peopleManagerContent.appendChild(list);
 
-  // Add person row
-  const addRow = document.createElement('div');
-  addRow.className = 'pm-add-person-row';
-  addRow.style.marginTop = '12px';
-  const addInput = document.createElement('input');
-  addInput.type = 'text';
-  addInput.placeholder = 'Add person…';
-  addInput.className = 'pm-add-input';
+  // Add person: a name, and (for the owner) an email to send them an invite.
+  const form = document.createElement('div');
+  form.className = 'pm-add';
+  const nameInput = document.createElement('input');
+  nameInput.type = 'text'; nameInput.placeholder = 'Name'; nameInput.className = 'pm-add-input'; nameInput.maxLength = 40;
+  form.appendChild(nameInput);
+  let emailInput = null;
+  if (owner) {
+    emailInput = document.createElement('input');
+    emailInput.type = 'email'; emailInput.placeholder = 'Email, to send them an invite'; emailInput.className = 'pm-add-input';
+    emailInput.autocomplete = 'off';
+    form.appendChild(emailInput);
+  }
   const addBtn = document.createElement('button');
-  addBtn.className = 'btn-ghost pm-btn-sm';
+  addBtn.className = 'btn-primary pm-add-btn';
   addBtn.textContent = 'Add';
-  const doAdd = () => {
-    const name = addInput.value.trim();
-    if (!name) return;
-    const base = slugify(name);
+  form.appendChild(addBtn);
+  const hint = document.createElement('p');
+  hint.className = 'share-hint';
+  hint.textContent = owner ? 'With an email, they get an invite right away. Without one, you can copy a link for them.'
+                           : 'Only the trip owner can invite people.';
+
+  const doAdd = async () => {
+    const name = nameInput.value.trim();
+    if (!name) { nameInput.focus(); return; }
+    const email = emailInput?.value.trim() || '';
+    const base = slugify(name) || 'person';
     let id = base, n = 1;
     while (state.people.some(p => p.id === id)) id = `${base}_${n++}`;
-    state.people.push({ id, name, color: nextPersonColor() });
-    addInput.value = '';
-    save(); renderPeopleManager();
+    const person = { id, name, color: nextPersonColor() };
+    state.people.push(person);
+    save();
+    nameInput.value = ''; if (emailInput) emailInput.value = '';
+    renderPeopleManager();
+    if (owner && email) await sendInvite(person, email);
   };
   addBtn.addEventListener('click', doAdd);
-  addInput.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); });
-  addRow.appendChild(addInput);
-  addRow.appendChild(addBtn);
-  peopleManagerContent.appendChild(addRow);
+  form.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
+  peopleManagerContent.append(form, hint);
 }
 
-document.getElementById('btn-manage-people').addEventListener('click', () => {
+// Make (or replace) someone's invite, email it if there's an address, and say what happened.
+async function sendInvite(person, email) {
+  const result = await Share.invitePerson(person, email);
+  if (!result.ok) toast(result.error);
+  else if (result.emailed) toast(`Invite sent to ${email}.`);
+  else if (email) toast(`${person.name} is added, but the email didn’t send. Copy their link instead.`);
+  else toast(`Link ready for ${person.name}.`);
+  peopleInvites = await Share.openInvites();
+  renderPeopleManager();
+  return result;
+}
+
+function personRow(person, owner) {
+  const row = document.createElement('div');
+  row.className = 'pm-row';
+
+  const avatar = document.createElement('span');
+  avatar.className = 'pm-avatar';
+  avatar.style.background = person.color || '#64748b';
+  avatar.textContent = (person.name || '?').charAt(0).toUpperCase();
+
+  const invite = peopleInvites.find(i => i.personId === person.id);
+  const you = person.userId && person.userId === Auth.user?.id;
+  const info = document.createElement('span');
+  info.className = 'pm-info';
+  const nameEl = document.createElement('strong');
+  nameEl.textContent = person.name;
+  const status = document.createElement('small');
+  status.textContent = you ? 'You'
+    : person.userId ? 'Joined'
+    : invite ? `Invited${invite.email ? ` · ${invite.email}` : ''} · ${Share.daysLeft(invite.expiresAt).toLowerCase()}`
+    : owner ? 'Not invited yet' : 'Hasn’t joined yet';
+  status.className = person.userId ? 'pm-joined' : '';
+  info.append(nameEl, status);
+
+  const actions = document.createElement('span');
+  actions.className = 'pm-actions';
+  const button = (label, onClick, cls = 'btn-quiet') => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = cls; b.textContent = label;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  if (owner && !person.userId) {
+    if (invite) {
+      actions.append(button('Copy link', () => Share.copyInvite(invite.token)));
+      if (invite.email) actions.append(button('Resend', async e => { e.currentTarget.disabled = true; await sendInvite(person, invite.email); }));
+    } else {
+      actions.append(button('Invite', () => askForEmail(row, person)));
+    }
+  }
+  if (!you) {
+    const remove = button('×', () => {
+      state.people = state.people.filter(p => p.id !== person.id);
+      save(); renderPeopleManager();
+    }, 'pm-person-remove');
+    remove.title = `Remove ${person.name}`;
+    remove.setAttribute('aria-label', `Remove ${person.name}`);
+    actions.append(remove);
+  }
+  row.append(avatar, info, actions);
+  return row;
+}
+
+// "Invite" on someone already in the list: ask where to send it (or just make a link).
+function askForEmail(row, person) {
+  const form = document.createElement('div');
+  form.className = 'pm-invite-form';
+  const input = document.createElement('input');
+  input.type = 'email'; input.className = 'pm-add-input'; input.placeholder = `${person.name}’s email`; input.autocomplete = 'off';
+  const send = document.createElement('button');
+  send.type = 'button'; send.className = 'btn-primary pm-add-btn'; send.textContent = 'Send';
+  const linkOnly = document.createElement('button');
+  linkOnly.type = 'button'; linkOnly.className = 'btn-quiet'; linkOnly.textContent = 'Just a link';
+  const go = async email => { send.disabled = linkOnly.disabled = true; await sendInvite(person, email); };
+  send.addEventListener('click', () => input.value.trim() ? go(input.value.trim()) : input.focus());
+  linkOnly.addEventListener('click', () => go(''));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
+  form.append(input, send, linkOnly);
+  row.after(form);
+  row.querySelector('.pm-actions').replaceChildren();
+  input.focus();
+}
+
+document.getElementById('btn-manage-people').addEventListener('click', async () => {
+  peopleInvites = [];
   renderPeopleManager();
   peopleModalOverlay.classList.remove('hidden');
+  if (isOwner()) { peopleInvites = await Share.openInvites(); renderPeopleManager(); } // invite status arrives a moment later
 });
 
 document.getElementById('people-modal-done').addEventListener('click', () => {
@@ -3501,7 +3587,12 @@ function ensureSelfPerson() {
   let mine = state.people.find(p => p.userId === user.id);
   if (!mine) {
     const name = user.name.trim();
-    mine = state.people.find(p => !p.userId && p.name.trim().toLowerCase() === name.toLowerCase());
+    // The person you were invited as, if you came in through an invite for one.
+    const claimKey = `trip-claim-${tripId}`;
+    const claimed = localStorage.getItem(claimKey);
+    localStorage.removeItem(claimKey);
+    mine = state.people.find(p => !p.userId && p.id === claimed)
+        || state.people.find(p => !p.userId && p.name.trim().toLowerCase() === name.toLowerCase());
     if (mine) mine.userId = user.id;
     else {
       const base = slugify(name) || 'me';
@@ -3535,8 +3626,9 @@ function enterTrip() {
 
   if (joinToken) {
     const joined = await Share.join(joinToken);
-    // Joined: open that trip. Not joined or a dead link: your list.
-    location.replace(joined ? `${location.pathname}?t=${joined}` : location.pathname);
+    // Joined: open that trip, as the person they were invited as. Not joined or a dead link: your list.
+    if (joined?.personId) localStorage.setItem(`trip-claim-${joined.tripId}`, joined.personId);
+    location.replace(joined ? `${location.pathname}?t=${joined.tripId}` : location.pathname);
     return;
   }
 
