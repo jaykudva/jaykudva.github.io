@@ -25,12 +25,13 @@ body.modal-lock #auth-view { overflow: hidden; }
 
 /* Hero */
 .lp-hero { padding: clamp(36px, 8vw, 88px) 0 clamp(28px, 5vw, 48px); }
-.lp-hero h1 { max-width: 15ch; font-size: clamp(42px, 8.4vw, 92px); line-height: .98; font-weight: 800; letter-spacing: -.045em; text-wrap: balance; }
+.lp-hero h1 { font-size: clamp(30px, 8vw, 92px); line-height: 1; font-weight: 800; letter-spacing: -.045em; }
 .lp-hero p { max-width: 36ch; margin: 22px 0 0; font-size: clamp(17px, 2.2vw, 21px); line-height: 1.4; font-weight: 600; color: var(--text-muted); }
 .lp-hero-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
 
 /* The rolodex in the headline. The window clips to one word and takes that word's width. */
-.rot-line { display: inline-flex; vertical-align: top; white-space: nowrap; }
+.rot-lead { display: block; white-space: nowrap; }
+.rot-line { display: flex; white-space: nowrap; }
 .rot-win { display: inline-grid; overflow: hidden; padding-bottom: .14em; margin-bottom: -.14em; color: var(--accent); }
 .rot-word { grid-area: 1 / 1; justify-self: start; white-space: nowrap; }
 

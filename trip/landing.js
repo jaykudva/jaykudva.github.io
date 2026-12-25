@@ -56,7 +56,7 @@ const Landing = (() => {
   const ORDER = ['where', 'when', 'plan', 'map'];
   const HOLD = 1.6; // seconds a finished scene stays before the next one starts
   const SPEED = 2;  // the scenes are written at a readable pace; this plays them faster
-  const WORDS = ['the group chat', 'Excel', 'gcal', 'Notes', 'email threads', 'a shared doc'];
+  const WORDS = ['the group chat', 'Excel', 'gcal', 'Notes', 'a shared doc'];
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
