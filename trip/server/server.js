@@ -554,6 +554,73 @@ app.post('/api/auth/refresh', async (req, res) => {
   res.json(sessionPayload(data.session, data.user));
 });
 
+// ── Forgot password ──────────────────────────────────────────────────────────
+// "forgot" emails a single-use link (from our own domain, through Resend); "reset" turns
+// that link plus a new password into a signed-in session. "forgot" always answers the
+// same way, so nobody can use it to find out who has an account.
+
+const recentAsks = new Map(); // key -> timestamps of recent asks (per server instance; a brake, not a wall)
+function tooMany(key, max, windowMs = 60 * 60 * 1000) {
+  const now = Date.now();
+  const times = (recentAsks.get(key) || []).filter(t => now - t < windowMs);
+  if (times.length >= max) { recentAsks.set(key, times); return true; }
+  times.push(now);
+  recentAsks.set(key, times);
+  if (recentAsks.size > 5000) recentAsks.clear();
+  return false;
+}
+
+function sendResetEmail({ to, name, link, token }) {
+  return sendMail({
+    to, idempotencyKey: `password-reset/${token.slice(0, 40)}`,
+    subject: 'Reset your password',
+    html: emailHtml({
+      heading: 'Reset your password',
+      paragraph: `Hi ${esc(name)},<br>Someone asked to reset the password for your Trips account. Choose a new one with the button below.`,
+      button: 'Choose a new password', link,
+      footer: 'The link works once and expires in an hour. If you didn\'t ask for this, ignore this email and your password stays as it is. Or paste this into your browser:',
+    }),
+    text: `Hi ${name},\n\nSomeone asked to reset the password for your Trips account. Choose a new one: ${link}\n\nThe link works once and expires in an hour. If you didn't ask for this, ignore this email and your password stays as it is.`,
+  });
+}
+
+// POST /api/auth/forgot  { email }
+app.post('/api/auth/forgot', async (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address doesn\'t look right.' });
+  const sb = getSupabase();
+  if (!sb) return res.status(500).json({ error: 'Database not configured' });
+
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+  const same = { ok: true };
+  if (tooMany(`email:${email}`, 3) || tooMany(`ip:${ip}`, 20)) return res.json(same);
+
+  const { data, error } = await sb.auth.admin.generateLink({ type: 'recovery', email });
+  const token = data?.properties?.hashed_token;
+  if (error || !token) return res.json(same); // no such account: say nothing
+  const name = data.user?.user_metadata?.name || email.split('@')[0];
+  await sendResetEmail({ to: email, name, token, link: `${siteBase(req)}?reset=${encodeURIComponent(token)}` });
+  res.json(same);
+});
+
+// POST /api/auth/reset  { token, password }
+app.post('/api/auth/reset', async (req, res) => {
+  const token    = typeof req.body?.token === 'string' ? req.body.token : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (password.length < 8 || password.length > 72) return res.status(400).json({ error: 'Use a password of 8 to 72 characters.' });
+  const sb = getSupabase();
+  if (!sb) return res.status(500).json({ error: 'Database not configured' });
+
+  const dead = { error: 'This reset link has expired or was already used. Ask for a new one.' };
+  const { data, error } = await sb.auth.verifyOtp({ token_hash: token, type: 'recovery' });
+  if (error || !data?.user) return res.status(400).json(dead);
+  const { error: updateError } = await sb.auth.admin.updateUserById(data.user.id, { password });
+  if (updateError) return res.status(502).json({ error: 'Could not save the new password. Try again.' });
+  const signedIn = await sb.auth.signInWithPassword({ email: data.user.email, password });
+  if (signedIn.error) return res.status(502).json({ error: 'Your password is changed. Sign in with it.' });
+  res.json(sessionPayload(signedIn.data.session, signedIn.data.user));
+});
+
 // Signed-in people only. Sets req.user.
 async function requireUser(req, res, next) {
   const sb = getSupabase();
