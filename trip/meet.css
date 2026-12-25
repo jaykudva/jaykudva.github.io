@@ -129,3 +129,16 @@
   .weeks .day { border-radius: 14px; font-size: 17px; }
   .month-name { font-size: 30px; }
 }
+
+/* Phones and touch screens: flat and instant. No springs, no 3D edges, nothing that
+   animates while a finger is moving over the days. */
+@media (max-width: 860px), (pointer: coarse) {
+  .weeks { touch-action: pan-y; }
+  .weeks .day { transition: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .weeks .day.on, .weeks .day.full { box-shadow: none; }
+  .weeks .day.join-prev::before { display: none; }
+  .weeks .day.join-prev, .weeks .day.join-next { border-radius: 14px; }
+  .weeks .day.shown { animation: none; }
+  .week-pick, .month-tile, .month-tile::before { transition: none; }
+  .month-head .btn-icon, .stepper .btn-icon, .month-foot .chip-btn, .window-card.best { box-shadow: none; }
+}

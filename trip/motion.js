@@ -5,13 +5,15 @@
 const Motion = (() => {
   const gsap = window.gsap;
   const on = () => gsap && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Phones and touch screens get the light version: things appear, they don't bounce.
+  const lite = () => window.matchMedia('(max-width: 860px), (pointer: coarse)').matches;
   const list = target => typeof target === 'string' ? [...document.querySelectorAll(target)]
     : target instanceof Element ? [target] : [...(target || [])];
 
   // Things arriving on screen: a short rise with a little overshoot.
   function enter(target) {
     const nodes = list(target);
-    if (!on() || !nodes.length) return;
+    if (!on() || !nodes.length || lite()) return;
     gsap.set(nodes, { transition: 'none' });
     gsap.from(nodes, {
       y: 18, scale: .95, opacity: 0, duration: .55, ease: 'back.out(1.8)',
@@ -22,7 +24,7 @@ const Motion = (() => {
   // Something was just chosen.
   function pop(target) {
     const nodes = list(target);
-    if (!on() || !nodes.length) return;
+    if (!on() || !nodes.length || lite()) return;
     gsap.fromTo(nodes, { scale: .72 }, {
       scale: 1, duration: .6, ease: 'elastic.out(1, .45)',
       stagger: { amount: Math.min(.3, nodes.length * .02) }, overwrite: 'auto', clearProps: 'transform',
@@ -31,7 +33,7 @@ const Motion = (() => {
 
   // A value changed: the new one drops in from the direction of travel.
   function roll(node, direction = 1) {
-    if (!on() || !node) return;
+    if (!on() || !node || lite()) return;
     gsap.fromTo(node, { y: 18 * direction, opacity: 0 }, {
       y: 0, opacity: 1, duration: .4, ease: 'back.out(2.2)', overwrite: 'auto', clearProps: 'transform,opacity',
     });
@@ -40,7 +42,7 @@ const Motion = (() => {
   // A page of items (a month of days) swiping in from one side.
   function sweep(target, direction = 1) {
     const nodes = list(target);
-    if (!on() || !nodes.length) return;
+    if (!on() || !nodes.length || lite()) return;
     gsap.from(nodes, {
       x: 28 * direction, scale: .8, opacity: 0, duration: .42, ease: 'back.out(1.7)',
       stagger: { amount: .16, from: direction > 0 ? 'start' : 'end' }, overwrite: 'auto', clearProps: 'transform,opacity',
@@ -49,7 +51,7 @@ const Motion = (() => {
 
   // Saved for the rare moments: a destination or a set of dates is decided.
   function confetti() {
-    if (!on()) return;
+    if (!on() || lite()) return;
     const colors = ['#1a86ff', '#16b364', '#ff8a1f', '#8b5cf6', '#ee4c8b', '#ffd23f'];
     const layer = document.createElement('div');
     layer.className = 'confetti';
@@ -68,7 +70,7 @@ const Motion = (() => {
   // Every button squashes under the finger and springs back. Calendar days are
   // left out: they pop when their value changes instead.
   const PRESSABLE = 'button:not(.day):not(:disabled), a.btn-icon, .trip-card, .agenda-row';
-  if (gsap) {
+  if (gsap && !lite()) { // on a phone the CSS :active press is used instead
     document.documentElement.classList.add('has-motion');
     document.addEventListener('pointerdown', e => {
       const node = e.target.closest?.(PRESSABLE);

@@ -647,16 +647,32 @@ const Meet = (() => {
     return picked;
   }
 
+  // Phones and touch screens get the light version: no bounce, and a tap only repaints the
+  // day itself. The side panel (who's free, best windows) catches up once taps pause.
+  const lite = () => matchMedia('(max-width: 860px), (pointer: coarse)').matches;
+  let catchUp = null;
+
   function setDates(dates, on) {
     if (needMe()) return;
     viewMonth ??= 0; // stay put once someone starts editing
     const set = new Set(mine().dates);
     dates.forEach(d => on ? set.add(d) : set.delete(d));
     mine().dates = [...set].sort();
+    const wasGroup = showing() === 'all'; // the grid shows everyone's dots, not mine, so repaint it fully
     scope = 'mine';
     queueSave();
+    const cells = dates.map(d => document.querySelector(`#when-view .day[data-date="${d}"]`)).filter(Boolean);
+    if (lite() && !wasGroup) {
+      cells.forEach(day => {
+        day.classList.toggle('on', on);
+        day.setAttribute('aria-pressed', String(on));
+      });
+      clearTimeout(catchUp);
+      catchUp = setTimeout(render, 400);
+      return;
+    }
     render();
-    Motion.pop(dates.map(d => document.querySelector(`#when-view .day[data-date="${d}"]`)).filter(Boolean));
+    Motion.pop(cells);
   }
 
   const toggleDates = dates => setDates(dates, !dates.every(d => mine().dates.includes(d)));
@@ -796,14 +812,21 @@ const Meet = (() => {
     let painted = false;
     grid.addEventListener('pointerdown', down => {
       const first = down.target.closest('.day:not(:disabled)');
-      if (!first || down.button !== 0 || down.pointerType === 'touch' || needMe()) return;
-      down.preventDefault();
+      if (!first || down.button !== 0 || needMe()) return;
+      const touch = down.pointerType === 'touch';
       const on = !mine().dates.includes(first.dataset.date);
-      painted = true;
-      setDates([first.dataset.date], on);
+      // A touch is a tap until it slides onto another day; then it paints, starting with the first.
+      let started = false;
+      if (!touch) { down.preventDefault(); painted = true; setDates([first.dataset.date], on); started = true; }
       const move = e => {
         const day = document.elementFromPoint(e.clientX, e.clientY)?.closest('.day:not(:disabled)');
-        if (day && mine().dates.includes(day.dataset.date) !== on) setDates([day.dataset.date], on);
+        if (!day) return;
+        if (!started) {
+          if (day === first) return;
+          started = true; painted = true;
+          setDates([first.dataset.date], on);
+        }
+        if (mine().dates.includes(day.dataset.date) !== on) setDates([day.dataset.date], on);
       };
       const up = () => {
         window.removeEventListener('pointermove', move);
