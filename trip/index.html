@@ -14,6 +14,7 @@
     }
   </script>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="landing.css">
   <link rel="stylesheet" href="meet.css">
 </head>
 <body>
@@ -421,11 +422,88 @@
     </div>
   </div>
 
-  <!-- ── Sign in / sign up ── -->
+  <!-- ── Landing page: the demo, with sign in / sign up in a pop-up ── -->
   <div id="auth-view" class="hidden">
-    <div id="auth-card">
+    <header class="lp-bar">
+      <a class="lp-brand" href="./"><span class="lp-dots" aria-hidden="true"><i></i><i></i><i></i></span>Trips</a>
+      <div class="lp-bar-actions">
+        <button class="lp-link" type="button" data-auth="in">Sign in</button>
+        <button class="btn-primary" type="button" data-auth="up">Sign up</button>
+      </div>
+    </header>
+
+    <div id="lp-invite" class="lp-invite hidden">
+      <p id="lp-invite-text"></p>
+      <button class="btn-primary" type="button" data-auth="up">Join</button>
+    </div>
+
+    <main class="lp">
+      <section class="lp-hero">
+        <h1>Stop planning trips in the group chat.</h1>
+        <p>Vote on places, find the dates everyone is free, then build the itinerary on one shared map.</p>
+        <div class="lp-hero-cta">
+          <button class="btn-primary lp-big" type="button" data-auth="up">Make an account</button>
+          <button class="btn-ghost lp-big" type="button" data-auth="in">Sign in</button>
+        </div>
+      </section>
+
+      <section class="lp-demo" aria-label="How a trip comes together">
+        <div class="demo">
+          <div class="demo-window">
+            <div class="demo-top">
+              <span class="demo-title">Our trip</span>
+              <span class="demo-people" aria-hidden="true"></span>
+            </div>
+            <div class="demo-tabs" role="tablist">
+              <button type="button" role="tab" data-scene="where"><span data-icon="globe"></span>Where</button>
+              <button type="button" role="tab" data-scene="when"><span data-icon="calendar"></span>When</button>
+              <button type="button" role="tab" data-scene="plan"><span data-icon="list"></span>Itinerary</button>
+              <button type="button" role="tab" data-scene="map"><span data-icon="pin"></span>Map</button>
+            </div>
+            <div class="demo-scenes">
+              <div class="demo-scene" data-scene="where" role="tabpanel"></div>
+              <div class="demo-scene" data-scene="when" role="tabpanel"></div>
+              <div class="demo-scene" data-scene="plan" role="tabpanel"></div>
+              <div class="demo-scene" data-scene="map" role="tabpanel"></div>
+            </div>
+          </div>
+        </div>
+        <div class="demo-caption">
+          <p id="demo-caption-text" aria-live="polite"></p>
+          <div class="demo-caption-actions">
+            <button id="demo-toggle" class="lp-link" type="button">Pause</button>
+            <button class="lp-link lp-link-strong" type="button" data-auth="up">Start a trip like this</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="lp-features">
+        <h2>Everything a group trip needs</h2>
+        <div class="lp-grid">
+          <button type="button" class="lp-card" data-auth="up"><span class="lp-card-icon" data-icon="globe"></span><strong>Pick the place</strong><span>Everyone marks the countries and US states they'd love, are fine with, or would rather skip.</span></button>
+          <button type="button" class="lp-card" data-auth="up"><span class="lp-card-icon" data-icon="calendar"></span><strong>Find the dates</strong><span>Mark the days you're free and how many days off you'd take. The overlap shows itself.</span></button>
+          <button type="button" class="lp-card" data-auth="up"><span class="lp-card-icon" data-icon="list"></span><strong>Plan the days</strong><span>Drop places into days and see the travel time between every stop.</span></button>
+          <button type="button" class="lp-card" data-auth="up"><span class="lp-card-icon" data-icon="pin"></span><strong>See it on a map</strong><span>Every stop on one map, joined in the order you'll visit.</span></button>
+          <button type="button" class="lp-card" data-auth="up"><span class="lp-card-icon" data-icon="people"></span><strong>Invite by email</strong><span>Add a friend's email and they get a link to make an account and join. Only you decide who is in.</span></button>
+          <button type="button" class="lp-card" data-auth="up"><span class="lp-card-icon" data-icon="check"></span><strong>Only what you need</strong><span>If your group just wants the itinerary and the map, switch Where and When off.</span></button>
+        </div>
+      </section>
+
+      <section class="lp-final">
+        <h2>Your next trip starts here.</h2>
+        <div class="lp-hero-cta">
+          <button class="btn-primary lp-big" type="button" data-auth="up">Make an account</button>
+          <button class="btn-ghost lp-big" type="button" data-auth="in">Sign in</button>
+        </div>
+        <p class="legacy-note">Can't find your trip? <a href="legacy/">Use the legacy trip password system here</a>.</p>
+      </section>
+    </main>
+  </div>
+
+  <div id="auth-modal" aria-hidden="true">
+    <div id="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <button id="auth-close" class="btn-icon" type="button" aria-label="Close"><span data-icon="close"></span></button>
       <div class="auth-mark" aria-hidden="true"><i></i><i></i><i></i></div>
-      <h1 class="auth-brand">Trips</h1>
       <p id="auth-tagline" class="auth-tagline">Plan the next one together.</p>
       <h2 id="auth-title">Welcome back</h2>
       <form id="auth-form" novalidate>
@@ -445,13 +523,13 @@
         <button id="auth-submit" class="btn-primary" type="submit">Sign in</button>
       </form>
       <p class="auth-switch"><span id="auth-switch-label">New here?</span> <button id="auth-switch" class="link-btn" type="button">Make an account</button></p>
-      <p class="legacy-note">Can't find your trip? <a href="legacy/">Use the legacy trip password system here</a>.</p>
     </div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js"></script>
   <script src="ui.js"></script>
+  <script src="landing.js"></script>
   <script src="auth.js"></script>
   <script src="share.js"></script>
   <script src="motion.js"></script>

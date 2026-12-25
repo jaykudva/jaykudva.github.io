@@ -774,9 +774,9 @@ h3 { font-size: 20px; font-weight: 800; letter-spacing: -.015em; }
 .link-btn:hover { color: var(--accent-h); text-decoration: underline; }
 
 /* ── Sign in / sign up ───────────────────────────────────────────────────── */
-#auth-view, #join-view { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; background: var(--bg); }
-#auth-view.hidden, #join-view.hidden { display: none; }
-#auth-card, #join-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
+#join-view { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; background: var(--bg); }
+#join-view.hidden { display: none; }
+#join-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
 .auth-mark { display: flex; gap: 8px; margin-bottom: 6px; }
 .auth-mark i { width: 22px; height: 22px; border-radius: 50%; animation: auth-bob 2.4s var(--ease-spring) infinite; }
 .auth-mark i:nth-child(1) { background: var(--cat-food); }

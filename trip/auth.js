@@ -13,7 +13,9 @@ const Auth = (() => {
   try { session = JSON.parse(localStorage.getItem(KEY)); } catch { /* nothing saved */ }
   if (!session?.accessToken || !session?.refreshToken) session = null;
 
-  const viewEl  = document.getElementById('auth-view');
+  const viewEl  = document.getElementById('auth-view');   // the landing page
+  const modalEl = document.getElementById('auth-modal');  // the sign-in / sign-up pop-up
+  const inviteBanner = document.getElementById('lp-invite');
   const formEl  = document.getElementById('auth-form');
   const errEl   = document.getElementById('auth-error');
   const nameRow = document.getElementById('auth-name-row');
@@ -85,11 +87,33 @@ const Auth = (() => {
     errEl.classList.add('hidden');
   }
 
+  // The landing page is always behind the pop-up. Someone with an invite link gets the
+  // pop-up straight away, on "make an account".
   function showSplash() {
     viewEl.classList.remove('hidden');
     setMode(mode);
-    setTimeout(() => (mode === 'up' ? nameEl : emailEl).focus(), 60);
-    if (typeof Motion !== 'undefined') Motion.enter('#auth-card > *');
+    if (typeof Landing !== 'undefined') Landing.start();
+    if (invite) {
+      document.getElementById('lp-invite-text').textContent = `${invite.inviterName || 'A friend'} invited you to ${invite.tripName}.`;
+      inviteBanner.classList.remove('hidden');
+      openModal('up');
+    }
+  }
+
+  let opener = null;
+  function openModal(next) {
+    opener = document.activeElement;
+    setMode(next || mode);
+    modalEl.classList.add('is-open');
+    modalEl.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('modal-lock');
+    setTimeout(() => (mode === 'up' && !nameEl.value ? nameEl : emailEl.value ? passEl : emailEl).focus(), 80);
+  }
+  function closeModal() {
+    modalEl.classList.remove('is-open');
+    modalEl.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('modal-lock');
+    opener?.focus?.();
   }
 
   function showError(msg) {
@@ -108,7 +132,9 @@ const Auth = (() => {
       if (!ok) { showError(data.error || 'Something went wrong. Try again.'); return; }
       save(data);
       passEl.value = '';
+      closeModal();
       viewEl.classList.add('hidden');
+      if (typeof Landing !== 'undefined') Landing.stop();
       startKeepAlive();
       resolveReady?.(session.user);
       resolveReady = null;
@@ -120,6 +146,14 @@ const Auth = (() => {
   }
 
   formEl.addEventListener('submit', submit);
+  // Anything on the landing page marked data-auth="in" or "up" opens the pop-up.
+  document.addEventListener('click', e => {
+    const trigger = e.target.closest('[data-auth]');
+    if (trigger && !viewEl.classList.contains('hidden')) openModal(trigger.dataset.auth);
+  });
+  document.getElementById('auth-close').addEventListener('click', closeModal);
+  modalEl.addEventListener('pointerdown', e => { if (e.target === modalEl) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalEl.classList.contains('is-open')) closeModal(); });
   switchEl.addEventListener('click', () => { setMode(mode === 'up' ? 'in' : 'up'); (mode === 'up' ? nameEl : emailEl).focus(); });
 
   // ── Keeping the session alive ──
