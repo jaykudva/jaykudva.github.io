@@ -127,9 +127,9 @@ const Landing = (() => {
         for (const name of Object.keys(PLACES)) {
           const f = geo.byName.get(name);
           const votes = pins.filter(p => p.place === name).reduce((n, p) => n + Math.min(p.k, 1), 0);
-          const strength = name === WINNER ? Math.max(votes * .2, g.win * .85) : votes * .2;
+          const strength = name === WINNER ? Math.max(votes * .32, g.win * .9) : votes * .32;
           if (!f || strength <= 0) continue;
-          ctx.beginPath(); path(f); ctx.fillStyle = `rgba(${accent},${Math.min(strength, .9)})`; ctx.fill();
+          ctx.beginPath(); path(f); ctx.fillStyle = `rgba(${accent},${Math.min(strength, .92)})`; ctx.fill();
         }
       }
       // A ring that spreads out of the winner.
@@ -146,8 +146,8 @@ const Landing = (() => {
         if (d3.geoDistance(at, [g.lon, g.lat]) > 1.35) continue;
         const total = pins.filter(p => p.place === pin.place).length;
         const [x, y] = projection(at);
-        const px = x + (pin.slot - (total - 1) / 2) * 13, py = y - (1 - Math.min(pin.k, 1.15)) * 26;
-        ctx.beginPath(); ctx.arc(px, py, 7 * Math.min(pin.k, 1.2), 0, Math.PI * 2);
+        const px = x + (pin.slot - (total - 1) / 2) * 11, py = y - (1 - Math.min(pin.k, 1.15)) * 26;
+        ctx.beginPath(); ctx.arc(px, py, 6 * Math.min(pin.k, 1.2), 0, Math.PI * 2);
         ctx.fillStyle = pin.color; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
       }
     }
@@ -300,7 +300,9 @@ const Landing = (() => {
     const scene = SCENES[name]($(`.demo-scene[data-scene="${name}"]`));
     scene.to({}, { duration: auto ? HOLD : 0 }); // a short rest on the finished scene
     scene.timeScale(SPEED);
-    scene.eventCallback('onUpdate', () => { $(`.demo-tabs [data-scene="${name}"]`).style.setProperty('--p', scene.progress()); });
+    const redraw = scene.eventCallback('onUpdate'); // the globe scene redraws its canvas here
+    const tab = $(`.demo-tabs [data-scene="${name}"]`);
+    scene.eventCallback('onUpdate', () => { redraw?.(); tab.style.setProperty('--p', scene.progress()); });
     tl = scene;
     if (reduceMotion) { tl.progress(1); return; }
     tl.eventCallback('onComplete', () => { if (auto) play((i + 1) % ORDER.length); });
