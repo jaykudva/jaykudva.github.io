@@ -55,6 +55,8 @@ const Landing = (() => {
   };
   const ORDER = ['where', 'when', 'plan', 'map'];
   const HOLD = 1.6; // seconds a finished scene stays before the next one starts
+  const SPEED = 2;  // the scenes are written at a readable pace; this plays them faster
+  const WORDS = ['the group chat', 'Excel', 'gcal', 'Notes', 'email threads', 'a shared doc'];
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -87,7 +89,7 @@ const Landing = (() => {
   function globeScene(root) {
     root.innerHTML = `
       <div class="sc-where">
-        <canvas class="globe" aria-label="A globe with each person's picks"></canvas>
+        <canvas class="demo-globe" aria-label="A globe with each person's picks"></canvas>
         <div class="where-side">
           <ul class="tally">${Object.keys(PLACES).sort((a, b) => count(b) - count(a)).map(name =>
             `<li data-place="${name}"><span class="t-name">${name}</span><span class="t-dots"></span><span class="t-win">Winner</span></li>`).join('')}</ul>
@@ -159,7 +161,12 @@ const Landing = (() => {
       tl.to(g, { lon: to, lat: tLat * .6 + 8, duration: dur, ease: 'power2.inOut' }, at);
     };
     const vote = (i, at) => {
-      const row = $(`.tally li[data-place="${pins[i].place}"] .t-dots`, root);
+      const li = $(`.tally li[data-place="${pins[i].place}"]`, root);
+      const row = $('.t-dots', li);
+      // A place only appears in the tally once someone votes for it.
+      if (VOTES.findIndex(v => v[1] === pins[i].place) === i) {
+        tl.fromTo(li, { autoAlpha: 0, y: 10, scale: .97 }, { autoAlpha: 1, y: 0, scale: 1, duration: .4, ease: 'back.out(1.6)' }, at);
+      }
       tl.to(pins[i], { k: 1, duration: .55, ease: 'back.out(2.2)' }, at);
       tl.call(() => row.insertAdjacentHTML('beforeend', dotHtml({ color: pins[i].color })), null, at + .05);
     };
@@ -292,6 +299,7 @@ const Landing = (() => {
     els.caption.textContent = CAPTIONS[name];
     const scene = SCENES[name]($(`.demo-scene[data-scene="${name}"]`));
     scene.to({}, { duration: auto ? HOLD : 0 }); // a short rest on the finished scene
+    scene.timeScale(SPEED);
     scene.eventCallback('onUpdate', () => { $(`.demo-tabs [data-scene="${name}"]`).style.setProperty('--p', scene.progress()); });
     tl = scene;
     if (reduceMotion) { tl.progress(1); return; }
@@ -334,10 +342,35 @@ const Landing = (() => {
     }
     if (typeof gsap === 'undefined') { $('.demo-window').hidden = true; return; }
     els.toggle.textContent = auto ? 'Pause' : 'Play';
+    rotate();
     play(0);
   }
 
-  function stop() { tl?.kill(); tl = null; }
+  // The headline's last words turn over like a rolodex: the old one slides up and out,
+  // the next rises in, and the window resizes so the full stop stays right after it.
+  let rotateCall = null;
+  function rotate() {
+    const win = $('.rot-win');
+    if (!win || reduceMotion || typeof gsap === 'undefined') return;
+    win.innerHTML = WORDS.map(w => `<span class="rot-word">${w}</span>`).join('');
+    const words = [...win.children];
+    gsap.set(words.slice(1), { yPercent: 115 });
+    const fit = () => gsap.set(win, { width: words[0].offsetWidth });
+    fit();
+    document.fonts?.ready.then(fit);
+    let i = 0;
+    const step = () => {
+      const next = (i + 1) % words.length;
+      gsap.to(words[i], { yPercent: -115, duration: .6, ease: 'power3.inOut' });
+      gsap.fromTo(words[next], { yPercent: 115 }, { yPercent: 0, duration: .6, ease: 'power3.inOut' });
+      gsap.to(win, { width: words[next].offsetWidth, duration: .6, ease: 'power3.inOut' });
+      i = next;
+      rotateCall = gsap.delayedCall(2.4, step);
+    };
+    rotateCall = gsap.delayedCall(2.4, step);
+  }
+
+  function stop() { tl?.kill(); tl = null; rotateCall?.kill(); }
 
   return { start, stop };
 })();

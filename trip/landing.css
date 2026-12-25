@@ -25,9 +25,14 @@ body.modal-lock #auth-view { overflow: hidden; }
 
 /* Hero */
 .lp-hero { padding: clamp(36px, 8vw, 88px) 0 clamp(28px, 5vw, 48px); }
-.lp-hero h1 { max-width: 13ch; font-size: clamp(42px, 8.4vw, 92px); line-height: .98; font-weight: 800; letter-spacing: -.045em; text-wrap: balance; }
+.lp-hero h1 { max-width: 15ch; font-size: clamp(42px, 8.4vw, 92px); line-height: .98; font-weight: 800; letter-spacing: -.045em; text-wrap: balance; }
 .lp-hero p { max-width: 36ch; margin: 22px 0 0; font-size: clamp(17px, 2.2vw, 21px); line-height: 1.4; font-weight: 600; color: var(--text-muted); }
 .lp-hero-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+
+/* The rolodex in the headline. The window clips to one word and takes that word's width. */
+.rot-line { display: inline-flex; vertical-align: top; white-space: nowrap; }
+.rot-win { display: inline-grid; overflow: hidden; padding-bottom: .14em; margin-bottom: -.14em; color: var(--accent); }
+.rot-word { grid-area: 1 / 1; justify-self: start; white-space: nowrap; }
 
 /* The demo: a window on a tinted backdrop. */
 .demo { padding: clamp(14px, 3vw, 32px); border-radius: 36px; background: var(--accent-dim); }
@@ -54,9 +59,9 @@ body.modal-lock #auth-view { overflow: hidden; }
 
 /* Where */
 .sc-where { display: grid; grid-template-columns: minmax(0, 360px) 1fr; gap: clamp(16px, 4vw, 44px); align-items: center; justify-content: center; }
-.globe { width: 100%; max-width: 360px; aspect-ratio: 1; margin: 0 auto; display: block; }
+.demo-globe { width: 100%; max-width: 360px; aspect-ratio: 1; margin: 0 auto; display: block; }
 .tally { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.tally li { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--fill); font-weight: 700; transition: background-color .3s ease, color .3s ease; }
+.tally li { opacity: 0; visibility: hidden; display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--fill); font-weight: 700; transition: background-color .3s ease, color .3s ease; }
 .t-dots { display: flex; gap: 5px; min-height: 14px; }
 .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--c); animation: dot-pop .4s var(--ease-spring); }
 @keyframes dot-pop { from { transform: scale(.3); } }
@@ -137,7 +142,7 @@ body.dark .m-land { fill: #1d2430; } body.dark .m-park { fill: #1e3a2c; } body.d
 }
 @media (max-width: 720px) {
   .sc-where, .sc-when { grid-template-columns: 1fr; }
-  .globe { max-width: 280px; }
+  .demo-globe { max-width: 280px; }
   .tally li { grid-template-columns: 84px 1fr auto; padding: 8px 12px; }
   .where-result { font-size: 22px; margin-top: 12px; }
   .sc-plan { grid-template-columns: 1fr; }
