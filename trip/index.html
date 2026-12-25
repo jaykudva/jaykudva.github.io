@@ -428,7 +428,9 @@
       <div class="auth-mark" aria-hidden="true"><i></i><i></i><i></i></div>
       <h1 id="join-title" class="join-title">You're invited</h1>
       <p id="join-body" class="auth-tagline"></p>
+      <p id="join-as" class="join-as"></p>
       <button id="join-accept" class="btn-primary" type="button">Join trip</button>
+      <button id="join-switch" class="btn-ghost hidden" type="button">Use a different account</button>
       <button id="join-skip" class="btn-ghost" type="button">Not now</button>
     </div>
   </div>
@@ -522,18 +524,19 @@
           <label for="auth-name">Your name</label>
           <input id="auth-name" type="text" maxlength="40" autocomplete="name" placeholder="What your friends call you" />
         </div>
-        <div class="form-group">
+        <div id="auth-email-row" class="form-group">
           <label for="auth-email">Email</label>
           <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" />
         </div>
-        <div class="form-group">
-          <label for="auth-password">Password</label>
+        <div id="auth-pass-row" class="form-group">
+          <label for="auth-password"><span id="auth-pass-label">Password</span> <button id="auth-forgot" class="link-btn" type="button">Forgot password?</button></label>
           <input id="auth-password" type="password" maxlength="72" autocomplete="current-password" placeholder="At least 8 characters" />
         </div>
         <div id="auth-error" class="password-error hidden" role="alert"></div>
+        <p id="auth-notice" class="auth-notice hidden" role="status"></p>
         <button id="auth-submit" class="btn-primary" type="submit">Sign in</button>
       </form>
-      <p class="auth-switch"><span id="auth-switch-label">New here?</span> <button id="auth-switch" class="link-btn" type="button">Make an account</button></p>
+      <p id="auth-switch-row" class="auth-switch"><span id="auth-switch-label">New here?</span> <button id="auth-switch" class="link-btn" type="button">Make an account</button></p>
     </div>
   </div>
 

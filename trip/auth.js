@@ -25,11 +25,18 @@ const Auth = (() => {
   const submitEl = document.getElementById('auth-submit');
   const switchEl = document.getElementById('auth-switch');
   const switchLabelEl = document.getElementById('auth-switch-label');
+  const emailRow = document.getElementById('auth-email-row');
+  const passRow  = document.getElementById('auth-pass-row');
+  const passLabelEl = document.getElementById('auth-pass-label');
+  const forgotEl = document.getElementById('auth-forgot');
+  const noticeEl = document.getElementById('auth-notice');
+  const switchRow = document.getElementById('auth-switch-row');
   const titleEl = document.getElementById('auth-title');
   const taglineEl = document.getElementById('auth-tagline');
   let invite = null; // { tripName, inviterName, email, personName } when arriving from an invite link
 
-  let mode = 'in'; // 'in' | 'up'
+  let mode = 'in'; // 'in' | 'up' | 'forgot' (ask for a reset link) | 'reset' (choose a new password)
+  let resetToken = null; // from a reset link in the email
   let resolveReady = null;
 
   const nowS = () => Math.floor(Date.now() / 1000);
@@ -74,17 +81,25 @@ const Auth = (() => {
   // ── Splash ──
   function setMode(next) {
     mode = next;
-    const up = mode === 'up';
+    const up = mode === 'up', forgot = mode === 'forgot', reset = mode === 'reset';
     nameRow.classList.toggle('hidden', !up);
-    titleEl.textContent = invite ? `Join ${invite.tripName}` : up ? 'Make an account' : 'Welcome back';
-    taglineEl.textContent = invite
-      ? `${invite.inviterName || 'A friend'} invited you. ${up ? 'Make a free account to join.' : 'Sign in to join.'}`
+    emailRow.classList.toggle('hidden', reset);
+    passRow.classList.toggle('hidden', forgot);
+    forgotEl.classList.toggle('hidden', mode !== 'in');
+    switchRow.classList.toggle('hidden', reset);
+    passLabelEl.textContent = reset ? 'New password' : 'Password';
+    titleEl.textContent = forgot ? 'Reset your password' : reset ? 'Choose a new password'
+      : invite ? `Join ${invite.tripName}` : up ? 'Make an account' : 'Welcome back';
+    taglineEl.textContent = forgot ? 'We\'ll email you a link to choose a new one.' : reset ? 'Use at least 8 characters.'
+      : invite ? `${invite.inviterName || 'A friend'} invited you. ${up ? 'Make a free account to join.' : 'Sign in to join.'}`
       : 'Plan the next one together.';
-    submitEl.textContent = up ? (invite ? 'Create account & join' : 'Create account') : (invite ? 'Sign in & join' : 'Sign in');
-    switchLabelEl.textContent = up ? 'Already have an account?' : 'New here?';
-    switchEl.textContent = up ? 'Sign in' : 'Make an account';
-    passEl.autocomplete = up ? 'new-password' : 'current-password';
+    submitEl.textContent = forgot ? 'Send reset link' : reset ? 'Save password & sign in'
+      : up ? (invite ? 'Create account & join' : 'Create account') : (invite ? 'Sign in & join' : 'Sign in');
+    switchLabelEl.textContent = up ? 'Already have an account?' : forgot ? 'Remembered it?' : 'New here?';
+    switchEl.textContent = up || forgot ? 'Sign in' : 'Make an account';
+    passEl.autocomplete = up || reset ? 'new-password' : 'current-password';
     errEl.classList.add('hidden');
+    noticeEl.classList.add('hidden');
   }
 
   // The landing page is always behind the pop-up. Someone with an invite link gets the
@@ -93,7 +108,8 @@ const Auth = (() => {
     viewEl.classList.remove('hidden');
     setMode(mode);
     if (typeof Landing !== 'undefined') Landing.start();
-    if (invite) {
+    if (resetToken) openModal('reset');
+    else if (invite) {
       document.getElementById('lp-invite-text').textContent = `${invite.inviterName || 'A friend'} invited you to ${invite.tripName}.`;
       inviteBanner.classList.remove('hidden');
       openModal('up');
@@ -107,7 +123,7 @@ const Auth = (() => {
     modalEl.classList.add('is-open');
     modalEl.setAttribute('aria-hidden', 'false');
     document.body.classList.add('modal-lock');
-    setTimeout(() => (mode === 'up' && !nameEl.value ? nameEl : emailEl.value ? passEl : emailEl).focus(), 80);
+    setTimeout(() => (mode === 'reset' ? passEl : mode === 'up' && !nameEl.value ? nameEl : emailEl.value ? passEl : emailEl).focus(), 80);
   }
   function closeModal() {
     modalEl.classList.remove('is-open');
@@ -128,8 +144,17 @@ const Auth = (() => {
     if (mode === 'up') body.name = nameEl.value.trim();
     submitEl.disabled = true;
     try {
-      const { ok, data } = await post(mode === 'up' ? '/api/auth/signup' : '/api/auth/login', body);
+      if (mode === 'forgot') {
+        const { ok, data } = await post('/api/auth/forgot', { email: body.email });
+        if (!ok) { showError(data.error || 'Something went wrong. Try again.'); return; }
+        noticeEl.textContent = `If there's an account for ${body.email}, a reset link is on its way. It can take a minute, and it may land in junk.`;
+        noticeEl.classList.remove('hidden');
+        return;
+      }
+      const path = mode === 'up' ? '/api/auth/signup' : mode === 'reset' ? '/api/auth/reset' : '/api/auth/login';
+      const { ok, data } = await post(path, mode === 'reset' ? { token: resetToken, password: body.password } : body);
       if (!ok) { showError(data.error || 'Something went wrong. Try again.'); return; }
+      if (mode === 'reset') { resetToken = null; history.replaceState(null, '', location.pathname); }
       save(data);
       passEl.value = '';
       closeModal();
@@ -154,7 +179,8 @@ const Auth = (() => {
   document.getElementById('auth-close').addEventListener('click', closeModal);
   modalEl.addEventListener('pointerdown', e => { if (e.target === modalEl) closeModal(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalEl.classList.contains('is-open')) closeModal(); });
-  switchEl.addEventListener('click', () => { setMode(mode === 'up' ? 'in' : 'up'); (mode === 'up' ? nameEl : emailEl).focus(); });
+  switchEl.addEventListener('click', () => { setMode(mode === 'in' ? 'up' : 'in'); (mode === 'up' ? nameEl : emailEl).focus(); });
+  forgotEl.addEventListener('click', () => { setMode('forgot'); emailEl.focus(); });
 
   // ── Keeping the session alive ──
   let keepAliveTimer = null;
@@ -177,9 +203,22 @@ const Auth = (() => {
     if (info.personName) nameEl.value = info.personName;
   }
 
+  // Arriving from the link in a password-reset email: ask for the new password.
+  function beginReset(token) {
+    resetToken = token;
+    mode = 'reset';
+  }
+
+  // Switching accounts (an invite meant for someone else): sign out, keep this page's URL.
+  function switchAccount() {
+    clear();
+    clearInterval(keepAliveTimer);
+    location.reload();
+  }
+
   // Resolves with the signed-in person; shows the splash until there is one.
   async function ready() {
-    if (session) {
+    if (session && !resetToken) {
       if (session.expiresAt - nowS() < EXPIRING_SOON_S) await refresh(); // a definite "no" clears the session
       // A saved session that couldn't be checked (offline) is let through; the first API call settles it.
       if (session) { startKeepAlive(); return session.user; }
@@ -202,7 +241,7 @@ const Auth = (() => {
   }
 
   return {
-    ready, lost, signOut, headers, setInvite,
+    ready, lost, signOut, headers, setInvite, beginReset, switchAccount,
     get user() { return session?.user || null; },
     get signedIn() { return !!session; },
   };

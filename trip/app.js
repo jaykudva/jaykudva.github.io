@@ -2908,8 +2908,31 @@ function updateDestinationButton() {
   destinationLabel.textContent = d?.label || 'Set destination';
 }
 
+// The time zone at a point on the map (a small offline lookup, loaded when first needed).
+let tzLookupPromise = null;
+function loadTzLookup() {
+  return tzLookupPromise ||= new Promise(resolve => {
+    if (typeof window.tzlookup === 'function') return resolve(window.tzlookup);
+    const tag = document.createElement('script');
+    tag.src = 'https://cdn.jsdelivr.net/npm/tz-lookup@6.1.25/tz.js';
+    tag.onload = () => resolve(typeof window.tzlookup === 'function' ? window.tzlookup : null);
+    tag.onerror = () => resolve(null);
+    document.head.appendChild(tag);
+  });
+}
+async function timezoneAt(lat, lng) {
+  try {
+    // Never hold up saving for a slow download: give it a few seconds, then fall back.
+    const lookup = await Promise.race([loadTzLookup(), new Promise(r => setTimeout(() => r(null), 4000))]);
+    return lookup?.(lat, lng) || null;
+  } catch { return null; }
+}
+const localTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const AUTO_TZ_LABEL = 'Automatic (from the destination)';
+
 function populateTimezoneOptions() {
   if (destTzEl.options.length) return; // populate once
+  destTzEl.appendChild(new Option(AUTO_TZ_LABEL, ''));
   const tzs = typeof Intl.supportedValuesOf === 'function'
     ? Intl.supportedValuesOf('timeZone')
     : [Intl.DateTimeFormat().resolvedOptions().timeZone];
@@ -2920,7 +2943,10 @@ function openDestinationModal() {
   populateTimezoneOptions();
   const d = state.destination;
   destLabelEl.value   = d?.label || '';
-  destTzEl.value       = d?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Blank means "work it out from the destination"; a saved zone only sticks if it was chosen by hand.
+  const byHand = !!d && !!d.tz && d.tzAuto === false;
+  destTzEl.options[0].textContent = d?.tz && !byHand ? `Automatic (${d.tz})` : AUTO_TZ_LABEL;
+  destTzEl.value       = byHand ? d.tz : '';
   destAddressEl.value  = d?.address || '';
   pendingDestLocation  = d?.lat != null ? { lat: d.lat, lng: d.lng, address: d.address, zoom: d.zoom ?? null, query: d.address || '' } : null;
   destLookupFailed     = false;
@@ -2962,8 +2988,13 @@ destModalSave.addEventListener('click', async () => {
   }
   const label = labelText || 'destination';
   if (activeTab === 'where' && label !== state.destination?.label) Motion.confetti();
+  // The time zone: the one they picked, else the one at the destination, else the local one.
+  const picked = destTzEl.value;
+  let tz = picked;
+  if (!tz && pendingDestLocation?.lat != null) tz = await timezoneAt(pendingDestLocation.lat, pendingDestLocation.lng);
+  if (!tz) tz = (typeof PLACE_TIMEZONES !== 'undefined' && PLACE_TIMEZONES[labelText]) || localTimezone();
   state.destination = {
-    label, tz: destTzEl.value,
+    label, tz, tzAuto: !picked,
     lat: pendingDestLocation?.lat ?? null,
     lng: pendingDestLocation?.lng ?? null,
     // How far to zoom when the map opens: a whole country or state, or (unset) a street address.
@@ -3667,6 +3698,10 @@ function enterTrip() {
 // Bootstrap: nothing loads until someone is signed in. Then an invite link asks to
 // join; no trip in the URL shows your trips; a trip opens straight away.
 (async () => {
+  // The link in a password-reset email: the splash asks for the new password.
+  const resetParam = new URLSearchParams(location.search).get('reset');
+  if (resetParam) Auth.beginReset(resetParam);
+
   // An invite link from someone who isn't signed in yet: tell the sign-in screen what they're
   // joining and who for, so it can guide them through making an account.
   if (joinToken && !Auth.signedIn) {

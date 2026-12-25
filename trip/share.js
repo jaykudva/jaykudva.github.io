@@ -283,16 +283,35 @@ const Share = (() => {
     const skip  = document.getElementById('join-skip');
     view.classList.remove('hidden');
 
+    const as     = document.getElementById('join-as');
+    const swap   = document.getElementById('join-switch');
+    const me     = Auth.user;
     const { ok, data } = await call('GET', `/api/invites/${encodeURIComponent(token)}`);
+    as.textContent = '';
+    swap.classList.add('hidden');
     if (!ok) {
       title.textContent = 'That link has run out';
       body.textContent = data.error || 'This invite link isn\'t valid any more. Ask for a new one.';
       go.classList.add('hidden');
       skip.textContent = 'See my trips';
     } else {
+      // Say who you'd be joining as, so it's clear this needs your own account. An invite is
+      // for one email address; if you're signed in as someone else, offer to switch.
+      const wrongAccount = data.email && me?.email && data.email.toLowerCase() !== me.email.toLowerCase();
       title.textContent = data.inviterName ? `${data.inviterName} invited you` : 'You\'re invited';
       body.textContent = data.tripName;
+      as.textContent = wrongAccount
+        ? `This invite was sent to ${data.email}, but you're signed in as ${me.name} (${me.email}).`
+        : `You'll join as ${me?.name || 'yourself'} (${me?.email}).`;
       go.classList.remove('hidden');
+      go.textContent = wrongAccount ? `Join as ${me.name} anyway` : 'Join trip';
+      go.classList.toggle('btn-primary', !wrongAccount);
+      go.classList.toggle('btn-ghost', wrongAccount);
+      swap.textContent = wrongAccount ? `Use ${data.email}` : 'Not you? Use a different account';
+      swap.classList.remove('hidden');
+      swap.classList.toggle('btn-primary', wrongAccount);
+      swap.classList.toggle('btn-ghost', !wrongAccount);
+      swap.onclick = () => Auth.switchAccount();
       skip.textContent = 'Not now';
     }
     if (typeof Motion !== 'undefined') Motion.enter('#join-card > *');
@@ -305,6 +324,7 @@ const Share = (() => {
         go.disabled = false;
         if (!r.ok) { toast(r.data.error || 'Could not join. Try the link again.'); return; }
         view.classList.add('hidden');
+        if (r.data.personId == null) toast('You\'re already part of this trip.');
         resolve({ tripId: r.data.tripId, personId: r.data.personId });
       };
     });

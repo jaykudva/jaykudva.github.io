@@ -1012,3 +1012,9 @@ h3 { font-size: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { .nudge { animation: none; box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); } }
 @media (max-width: 640px) { #setup-banner { margin: 0 12px 8px; flex-direction: column; align-items: stretch; } }
+
+.auth-notice { margin: 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-dim); font-size: 14px; font-weight: 600; line-height: 1.4; }
+.auth-notice.hidden { display: none; }
+#auth-forgot { margin-left: 6px; font-size: 12px; }
+
+.join-as { margin: 0 0 6px; font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--text-muted); }
