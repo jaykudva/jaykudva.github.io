@@ -69,6 +69,12 @@
     </div>
   </div>
 
+  <!-- ── What to do next, until the trip has dates and a destination ── -->
+  <div id="setup-banner" class="hidden" role="status">
+    <p id="setup-text"></p>
+    <button id="setup-action" class="btn-primary" type="button"></button>
+  </div>
+
   <!-- ── Calendar view ── -->
   <div id="calendar-view">
 
@@ -124,10 +130,11 @@
   <div id="modal-overlay" class="hidden">
     <div id="modal">
       <h3 id="modal-title">Add Event</h3>
+      <p class="modal-hint">Only the title is required. Add the rest now or come back to it.</p>
 
       <div class="form-row">
         <div class="form-group fg-2">
-          <label>Title</label>
+          <label>Title <span class="req">required</span></label>
           <input id="evt-title" type="text" placeholder="e.g. Dinner at Trattoria Roma" />
         </div>
         <div class="form-group fg-1">
@@ -144,13 +151,13 @@
 
       <div class="form-row">
         <div class="form-group fg-1">
-          <label>Day</label>
+          <label>Day <span class="opt">optional</span></label>
           <select id="evt-day">
             <option value="">Unscheduled</option>
           </select>
         </div>
         <div class="form-group fg-1">
-          <label>Start Time</label>
+          <label>Start Time <span class="opt">optional</span></label>
           <div class="time-clear-row"><input id="evt-time" type="time" /><button type="button" id="evt-time-clear" class="time-clear-btn" title="Remove time (leave untimed)" aria-label="Remove time"><span data-icon="close" data-size="14"></span></button></div>
         </div>
         <div class="form-group fg-1">
@@ -167,22 +174,21 @@
       </div>
 
       <div class="form-group">
-        <label>Location</label>
+        <label>Location <span class="opt">optional</span></label>
         <div class="location-row">
           <input id="evt-place" type="text" placeholder="Address or Google Maps link" />
-          <button type="button" id="btn-locate" class="btn-locate" title="Find location" aria-label="Find location"><span data-icon="pin"></span></button>
         </div>
         <div id="location-status" class="location-status"></div>
         <div id="place-info" class="place-info hidden"></div>
       </div>
 
       <div class="form-group">
-        <label>Notes</label>
+        <label>Notes <span class="opt">optional</span></label>
         <textarea id="evt-notes" rows="2" placeholder="Any details..."></textarea>
       </div>
 
       <div class="form-group">
-        <label>Reservation?</label>
+        <label>Reservation? <span class="opt">optional</span></label>
         <div class="radio-group">
           <label class="radio-label"><input type="radio" name="reservation" id="res-no" value="no" checked /> No</label>
           <label class="radio-label"><input type="radio" name="reservation" id="res-yes" value="yes" /> Yes</label>
@@ -271,7 +277,7 @@
   <div id="stays-modal-overlay" class="hidden">
     <div id="stays-modal">
       <h3>Where you're staying</h3>
-      <p class="stays-hint">One row per night. Use ↓ to copy the row above; nights at the same address are joined on the calendar. Names are what show on the bar.</p>
+      <p id="stays-hint" class="stays-hint">Add where you're staying each night. Staying several nights in one place? Fill in the first night, then press ↓ on the nights after it to copy it down. Nights at the same address share one bar on the calendar, and the name is what shows on it.</p>
       <div id="stays-rows"></div>
       <div id="stays-status" class="location-status"></div>
       <div class="modal-actions">
@@ -301,10 +307,9 @@
         <input id="home-name" type="text" placeholder="e.g. Taipei Grand Hotel" />
       </div>
       <div class="form-group">
-        <label>Address</label>
+        <label>Address <span class="opt">we'll find it on the map when you save</span></label>
         <div class="location-row">
-          <input id="home-address" type="text" placeholder="Where are you staying?" />
-          <button type="button" id="btn-home-locate" class="btn-locate" title="Find on map" aria-label="Find on map"><span data-icon="pin"></span></button>
+          <input id="home-address" type="text" placeholder="Address or Google Maps link" />
         </div>
         <div id="home-location-status" class="location-status"></div>
       </div>
@@ -331,10 +336,9 @@
         <select id="dest-tz"></select>
       </div>
       <div class="form-group">
-        <label>Address (optional, sets map center)</label>
+        <label>City or address <span class="opt">optional, centers the map</span></label>
         <div class="location-row">
-          <input id="dest-address" type="text" placeholder="City or address" />
-          <button type="button" id="btn-dest-locate" class="btn-locate" title="Find on map" aria-label="Find on map"><span data-icon="pin"></span></button>
+          <input id="dest-address" type="text" placeholder="e.g. Lisbon, Portugal" />
         </div>
         <div id="dest-location-status" class="location-status"></div>
       </div>
@@ -384,9 +388,16 @@
         <input id="tabs-name" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Tokyo 2027" />
       </div>
       <div class="form-group">
+        <label>Who is it for?</label>
+        <div id="tabs-who" class="who-tiles">
+          <button type="button" class="who-tile" data-who="solo"><span data-icon="home" data-size="20"></span><strong>Just me</strong><small>Plan it on your own.</small></button>
+          <button type="button" class="who-tile" data-who="group"><span data-icon="people" data-size="20"></span><strong>A group</strong><small>Decide where and when together.</small></button>
+        </div>
+      </div>
+      <div class="form-group">
         <label>What does it need?</label>
         <div id="tabs-tiles"></div>
-        <p class="share-hint">You can change this later.</p>
+        <p id="tabs-hint" class="share-hint">You can change this later.</p>
       </div>
       <div id="tabs-error" class="password-error hidden" role="alert"></div>
       <div class="modal-actions">

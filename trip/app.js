@@ -498,7 +498,6 @@ const homeLabel        = document.getElementById('home-label');
 const homeModalOverlay = document.getElementById('home-modal-overlay');
 const homeAddressEl    = document.getElementById('home-address');
 const homeNameEl       = document.getElementById('home-name');
-const btnHomeLocate    = document.getElementById('btn-home-locate');
 const homeLocStatus    = document.getElementById('home-location-status');
 const homeModalClear   = document.getElementById('home-modal-clear');
 const homeModalCancel  = document.getElementById('home-modal-cancel');
@@ -537,7 +536,6 @@ const evtRes       = document.getElementById('evt-reservation');
 const modalDelete  = document.getElementById('modal-delete');
 const modalCancel  = document.getElementById('modal-cancel');
 const modalSave    = document.getElementById('modal-save');
-const btnLocate    = document.getElementById('btn-locate');
 const locStatus    = document.getElementById('location-status');
 
 // ── Layout / sizing ───────────────────────────────────────────────────────────
@@ -585,6 +583,7 @@ function updateColumnWidths() {
 
 function render() {
   showTripName();
+  updateSetup();
   startDateEl.value = state.startDate || '';
   endDateEl.value   = state.endDate || '';
 
@@ -2191,11 +2190,8 @@ async function geocodeAddress(text) {
   }
 }
 
-btnLocate.addEventListener('click', () => resolvePlace(evtPlace.value.trim()));
-
 async function resolvePlace(val) {
   if (!val) return;
-  btnLocate.classList.add('loading');
   locStatus.className   = 'location-status info';
   currentLocationData   = null;
 
@@ -2236,8 +2232,6 @@ async function resolvePlace(val) {
     currentLocationData = null;
     locStatus.className   = 'location-status err';
     locStatus.textContent = 'Lookup failed. Check your connection.';
-  } finally {
-    btnLocate.classList.remove('loading');
   }
 }
 
@@ -2383,8 +2377,10 @@ function renderPlaceInfoPanel() {
   `;
 }
 
-// Auto-trigger for Maps URLs pasted into the field; plain addresses require the pin button
+// Maps URLs pasted into the field are looked up straight away; a plain address is found
+// when the event is saved (see locateEventPlace).
 evtPlace.addEventListener('input', () => {
+  placeLookupFailed = false;
   const val = evtPlace.value.trim();
   if (isGoogleMapsUrl(val)) {
     clearTimeout(_placeDebounce);
@@ -2416,7 +2412,8 @@ document.getElementById('evt-time-clear').addEventListener('click', () => {
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
 let editingId           = null;
-let currentLocationData = null; // { lat, lng, address } set by locate button
+let currentLocationData = null; // { lat, lng, address } for the typed location
+let placeLookupFailed = false;  // the address couldn't be found; the next Save keeps it as text
 let _modalPlaceInfo     = null; // placeInfo to persist when saving
 
 function populateDayOptions() {
@@ -2431,6 +2428,7 @@ function populateDayOptions() {
 function openModal(id = null, prefill = {}) {
   editingId           = id;
   currentLocationData = null;
+  placeLookupFailed   = false;
   _modalPlaceInfo     = null;
   currentPlaceInfo    = null;
   placeInfoEl.classList.add('hidden');
@@ -2499,9 +2497,29 @@ modalOverlay.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') modalSave.click();
 });
 
-modalSave.addEventListener('click', () => {
+// Find the typed address on the map before saving, so nobody has to press a button for it.
+// Returns false (and says why) if it couldn't be found; saving again keeps it as plain text.
+async function locateEventPlace() {
+  const val = evtPlace.value.trim();
+  if (!val || placeLookupFailed) return true;
+  const located = currentLocationData?.lat != null && (isGoogleMapsUrl(val) || currentLocationData.address === val);
+  if (located) return true;
+  modalSave.disabled = true;
+  locStatus.className = 'location-status info';
+  locStatus.textContent = 'Finding it on the map…';
+  await resolvePlace(val);
+  modalSave.disabled = false;
+  if (currentLocationData?.lat != null) return true;
+  placeLookupFailed = true;
+  locStatus.className = 'location-status err';
+  locStatus.textContent = 'We couldn’t find that on the map. Check it, or press Save again to keep it as text.';
+  return false;
+}
+
+modalSave.addEventListener('click', async () => {
   const title = evtTitle.value.trim();
-  if (!title) { evtTitle.focus(); return; }
+  if (!title) { evtTitle.focus(); evtTitle.classList.add('needs'); setTimeout(() => evtTitle.classList.remove('needs'), 1200); return; }
+  if (!(await locateEventPlace())) return;
 
   const people  = [...document.querySelectorAll('#people-chips .person-chip.selected')].map(c => c.dataset.person);
   const dayVal  = evtDay.value !== ''  ? parseInt(evtDay.value, 10)  : null;
@@ -2600,6 +2618,53 @@ endDateEl.addEventListener('change', () => {
 
 btnAddEvent.addEventListener('click', () => openModal());
 
+// ── Setting up the itinerary ──────────────────────────────────────────────────
+// On the itinerary, a trip with no dates yet is walked through three steps in order:
+// pick the dates, set the destination, add the first place. The thing to do next gets
+// an outline and a soft glow, with a line saying why.
+
+const setupBanner = document.getElementById('setup-banner');
+const setupText   = document.getElementById('setup-text');
+const setupAction = document.getElementById('setup-action');
+const headerDatesEl = document.querySelector('.header-dates');
+
+function askForDates() {
+  setTab('calendar');
+  (startDateEl.value ? endDateEl : startDateEl).focus();
+  try { (startDateEl.value ? endDateEl : startDateEl).showPicker?.(); } catch { /* needs a click; the glow still points at it */ }
+}
+
+function updateSetup() {
+  const targets = [headerDatesEl, btnDestination, btnAddEvent];
+  targets.forEach(t => t.classList.remove('nudge'));
+  setupBanner.classList.add('hidden');
+  if (activeTab !== 'calendar') return;
+
+  let step = null;
+  if (!state.startDate || !state.endDate) {
+    step = {
+      target: headerDatesEl, button: 'Pick dates', act: askForDates,
+      text: state.startDate ? '<strong>Step 1 of 3.</strong> Now pick your last day.' : '<strong>Step 1 of 3.</strong> When are you going? Pick your trip dates to get started.',
+    };
+  } else if (!state.destination) {
+    step = {
+      target: btnDestination, button: 'Set destination', act: openDestinationModal,
+      text: '<strong>Step 2 of 3.</strong> Where are you going? The map and travel times start from here.',
+    };
+  } else if (!state.events.length && !state.flights.length) {
+    step = {
+      target: btnAddEvent, button: 'Add a place', act: () => openModal(),
+      text: '<strong>Step 3 of 3.</strong> Add the first place or event. You can drag it around later.',
+    };
+  }
+  if (!step) return;
+  step.target.classList.add('nudge');
+  setupText.innerHTML = step.text;
+  setupAction.textContent = step.button;
+  setupAction.onclick = step.act;
+  setupBanner.classList.remove('hidden');
+}
+
 // ── Resize ────────────────────────────────────────────────────────────────────
 
 window.addEventListener('resize', () => {
@@ -2655,6 +2720,7 @@ function openHomeModal(day = 1) {
     homeSelectedDay = d;
     const home = state.homeDays?.[String(d)] || null;
     pendingHomeLocation = home ? { ...home } : null;
+    homeLookupFailed = false;
     homeAddressEl.value = home?.address || '';
     homeNameEl.value    = home?.name || '';
     homeLocStatus.textContent = '';
@@ -2688,7 +2754,13 @@ function openStaysModal(focusDay = null) {
   staysRows.innerHTML = '';
   staysStatus.textContent = '';
   const n = getDayCount();
-  if (n === 0) { staysStatus.textContent = 'Set a date range first.'; }
+  document.getElementById('stays-hint').classList.toggle('hidden', n === 0);
+  staysSave.classList.toggle('hidden', n === 0);
+  if (n === 0) {
+    // Nights come from the trip dates, so there is nothing to fill in yet.
+    staysRows.innerHTML = `<div class="stays-empty"><p><strong>Pick your trip dates first.</strong> Then you can add where you're staying for each night.</p><button type="button" class="btn-primary" id="stays-pick-dates">Pick trip dates</button></div>`;
+    document.getElementById('stays-pick-dates').addEventListener('click', () => { staysOverlay.classList.add('hidden'); askForDates(); });
+  }
   for (let d = 1; d <= n; d++) {
     const lbl = getDayLabel(d);
     const own = state.homeDays?.[String(d)];
@@ -2761,61 +2833,32 @@ staysSave.addEventListener('click', async () => {
 document.getElementById('stays-cancel').addEventListener('click', () => staysOverlay.classList.add('hidden'));
 staysOverlay.addEventListener('click', e => { if (e.target === staysOverlay) staysOverlay.classList.add('hidden'); });
 
-btnHomeLocate.addEventListener('click', async () => {
-  btnHomeLocate.classList.add('loading');
-  homeLocStatus.className   = 'location-status info';
-  homeLocStatus.textContent = 'Searching…';
-  const val = homeAddressEl.value.trim();
-  if (!val) {
-    homeLocStatus.className   = 'location-status err';
-    homeLocStatus.textContent = 'Enter an address or paste a Google Maps link.';
-    btnHomeLocate.classList.remove('loading');
-    return;
-  }
-  try {
-    console.log(`[homeLocate] input: "${val}"`);
-    if (isGoogleMapsUrl(val)) {
-      homeLocStatus.textContent = 'Looking up place…';
-      const res  = await fetch(`${API_BASE}/api/place?url=${encodeURIComponent(val)}`);
-      const data = await res.json();
-      if (res.ok && data.lat != null) {
-        pendingHomeLocation       = { lat: data.lat, lng: data.lng, address: data.address || val };
-        homeLocStatus.className   = 'location-status ok';
-        homeLocStatus.textContent = data.name || `Found: ${data.lat.toFixed(5)}, ${data.lng.toFixed(5)}`;
-      } else {
-        homeLocStatus.className   = 'location-status err';
-        homeLocStatus.textContent = data.error || 'Place not found. Try the full Google Maps URL.';
-      }
-      return;
-    }
-    homeLocStatus.textContent = 'Geocoding address…';
-    console.log(`[homeLocate] geocoding address: "${val}"`);
-    const result = await geocodeAddress(val);
-    if (result) {
-      console.log(`[homeLocate] geocode success:`, result);
-      pendingHomeLocation       = { ...result, address: homeAddressEl.value.trim() };
-      homeLocStatus.className   = 'location-status ok';
-      homeLocStatus.textContent = `Found: ${result.lat.toFixed(5)}, ${result.lng.toFixed(5)}`;
-    } else {
-      console.warn(`[homeLocate] geocode returned null for "${val}"`);
-      pendingHomeLocation       = null;
-      homeLocStatus.className   = 'location-status err';
-      homeLocStatus.textContent = 'Location not found. Try a more specific address.';
-    }
-  } catch (err) {
-    console.error(`[homeLocate] unexpected error:`, err);
-    homeLocStatus.className   = 'location-status err';
-    homeLocStatus.textContent = 'Geocoding failed. Check your connection.';
-  } finally {
-    btnHomeLocate.classList.remove('loading');
-  }
-});
+let homeLookupFailed = false; // the next Save keeps the address as text, without a map location
+homeAddressEl.addEventListener('input', () => { homeLookupFailed = false; });
 
-homeModalSave.addEventListener('click', () => {
+homeModalSave.addEventListener('click', async () => {
   const addressText = homeAddressEl.value.trim();
   const nameText    = homeNameEl.value.trim();
+  // Find the address on the map for them (an address or a Google Maps link).
+  const known = pendingHomeLocation?.lat != null && pendingHomeLocation.address === addressText;
+  if (addressText && !known && !homeLookupFailed) {
+    homeModalSave.disabled = true;
+    homeLocStatus.className   = 'location-status info';
+    homeLocStatus.textContent = 'Finding it on the map…';
+    const found = await locateStay(addressText);
+    homeModalSave.disabled = false;
+    if (found) {
+      pendingHomeLocation = { ...found, address: addressText };
+    } else {
+      homeLookupFailed = true;
+      pendingHomeLocation = null;
+      homeLocStatus.className   = 'location-status err';
+      homeLocStatus.textContent = 'We couldn’t find that on the map. Check it, or press Save again to keep it as text.';
+      return;
+    }
+  }
   let val = null;
-  if (pendingHomeLocation) {
+  if (pendingHomeLocation && (!addressText || pendingHomeLocation.address === addressText)) {
     val = { ...pendingHomeLocation, address: addressText || pendingHomeLocation.address };
   } else if (addressText || nameText) {
     val = { address: addressText, lat: null, lng: null };
@@ -2852,7 +2895,6 @@ const destModalOverlay = document.getElementById('destination-modal-overlay');
 const destLabelEl      = document.getElementById('dest-label');
 const destTzEl         = document.getElementById('dest-tz');
 const destAddressEl    = document.getElementById('dest-address');
-const btnDestLocate    = document.getElementById('btn-dest-locate');
 const destLocStatus    = document.getElementById('dest-location-status');
 const destModalClear   = document.getElementById('destination-modal-clear');
 const destModalCancel  = document.getElementById('destination-modal-cancel');
@@ -2880,7 +2922,8 @@ function openDestinationModal() {
   destLabelEl.value   = d?.label || '';
   destTzEl.value       = d?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
   destAddressEl.value  = d?.address || '';
-  pendingDestLocation  = d?.lat != null ? { lat: d.lat, lng: d.lng, address: d.address } : null;
+  pendingDestLocation  = d?.lat != null ? { lat: d.lat, lng: d.lng, address: d.address, zoom: d.zoom ?? null, query: d.address || '' } : null;
+  destLookupFailed     = false;
   destLocStatus.className   = d?.lat != null ? 'location-status ok' : 'location-status';
   destLocStatus.textContent = d?.lat != null ? `Saved: ${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}` : '';
   destModalClear.classList.toggle('hidden', !d);
@@ -2890,39 +2933,42 @@ function openDestinationModal() {
 
 btnDestination.addEventListener('click', openDestinationModal);
 
-btnDestLocate.addEventListener('click', async () => {
-  const val = destAddressEl.value.trim();
-  if (!val) {
-    destLocStatus.className   = 'location-status err';
-    destLocStatus.textContent = 'Enter an address or city.';
-    return;
-  }
-  btnDestLocate.classList.add('loading');
-  destLocStatus.className   = 'location-status info';
-  destLocStatus.textContent = 'Geocoding…';
-  const result = await geocodeAddress(val);
-  if (result) {
-    pendingDestLocation       = { ...result };
-    destLocStatus.className   = 'location-status ok';
-    destLocStatus.textContent = `Found: ${result.lat.toFixed(5)}, ${result.lng.toFixed(5)}`;
-  } else {
-    pendingDestLocation       = null;
-    destLocStatus.className   = 'location-status err';
-    destLocStatus.textContent = 'Location not found. Try a more specific address.';
-  }
-  btnDestLocate.classList.remove('loading');
-});
+// A lookup that failed; the next Save keeps what was typed without coordinates.
+let destLookupFailed = false;
+[destLabelEl, destAddressEl].forEach(input => input.addEventListener('input', () => { destLookupFailed = false; }));
 
-destModalSave.addEventListener('click', () => {
-  const label = destLabelEl.value.trim() || 'destination';
+destModalSave.addEventListener('click', async () => {
+  const labelText = destLabelEl.value.trim();
+  const addr      = destAddressEl.value.trim();
+  // Find the place on the map for them: the address, or failing that the name ("Tokyo").
+  const known = pendingDestLocation?.lat != null && (pendingDestLocation.query === addr || pendingDestLocation.address === addr);
+  const keepsName = !addr && pendingDestLocation?.lat != null && labelText === state.destination?.label;
+  const query = addr || (keepsName ? '' : labelText);
+  if (query && !known && !destLookupFailed) {
+    destModalSave.disabled = true;
+    destLocStatus.className   = 'location-status info';
+    destLocStatus.textContent = 'Finding it on the map…';
+    const result = await geocodeAddress(query);
+    destModalSave.disabled = false;
+    if (result) {
+      pendingDestLocation = { ...result, query };
+    } else {
+      destLookupFailed = true;
+      pendingDestLocation = null;
+      destLocStatus.className   = 'location-status err';
+      destLocStatus.textContent = 'We couldn’t find that on the map. Check the spelling, or press Save again to keep it without a map location.';
+      return;
+    }
+  }
+  const label = labelText || 'destination';
   if (activeTab === 'where' && label !== state.destination?.label) Motion.confetti();
   state.destination = {
     label, tz: destTzEl.value,
-    lat: pendingDestLocation?.lat ?? state.destination?.lat ?? null,
-    lng: pendingDestLocation?.lng ?? state.destination?.lng ?? null,
+    lat: pendingDestLocation?.lat ?? null,
+    lng: pendingDestLocation?.lng ?? null,
     // How far to zoom when the map opens: a whole country or state, or (unset) a street address.
-    zoom: pendingDestLocation ? (pendingDestLocation.zoom ?? null) : (state.destination?.zoom ?? null),
-    address: pendingDestLocation?.address ?? destAddressEl.value.trim() ?? null,
+    zoom: pendingDestLocation ? (pendingDestLocation.zoom ?? null) : null,
+    address: pendingDestLocation?.address ?? addr ?? null,
   };
   save();
   updateDestinationButton();

@@ -238,7 +238,13 @@ const Meet = (() => {
           <div class="globe-loading">Loading the globe…</div>
         </div>
         <aside class="meet-panel">
-          <h2>Where should we meet?</h2>
+          <h2>Where should we go?</h2>
+          <p class="meet-lede">Everyone marks the places they would travel to. The places the group agrees on rise to the top.</p>
+          <ol class="meet-steps">
+            <li>Choose your name below.</li>
+            <li>Click places on the globe: love to, fine by me, or rather not.</li>
+            <li>Switch to Everyone to see the overlap, then pick a winner.</li>
+          </ol>
           <div class="meet-who"></div>
           <div>
             <h3 class="meet-sub">Clicking a place marks it as</h3>
@@ -325,6 +331,7 @@ const Meet = (() => {
     const mineHost = view.querySelector('.meet-mine');
     mineHost.innerHTML = '';
     const places = mine().places;
+    view.querySelector('.meet-steps').classList.toggle('is-done', !!me() && Object.keys(places).length > 0);
     if (me() && !Object.keys(places).length) {
       mineHost.appendChild(el('p', 'meet-hint', 'Click the globe to mark places. Click one again to clear it.'));
     }
@@ -677,6 +684,12 @@ const Meet = (() => {
         </div>
         <aside class="meet-panel">
           <h2>When can you go?</h2>
+          <p class="meet-lede">Everyone marks the days they could travel. The days you all share become your best dates.</p>
+          <ol class="meet-steps">
+            <li>Choose your name below.</li>
+            <li>Click or drag across the days you are free.</li>
+            <li>Say how many days off you could take to see the best stretches.</li>
+          </ol>
           <div class="meet-who"></div>
           <h3 class="meet-sub">Days you can take off</h3>
           <div class="stepper">
@@ -812,6 +825,7 @@ const Meet = (() => {
     renderWho(view.querySelector('.meet-who'));
     const person = me();
     const own = new Set(mine().dates);
+    view.querySelector('.meet-steps').classList.toggle('is-done', !!person && own.size > 0);
     const people = answered('dates');
     const months = monthList();
     const group = showing() === 'all';

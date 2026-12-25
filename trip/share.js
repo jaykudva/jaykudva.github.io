@@ -11,8 +11,8 @@ const Share = (() => {
 
   // What each tab is for, shown when choosing a new trip's tabs.
   const TAB_INFO = {
-    where: { icon: 'globe',    color: '#1a86ff', blurb: 'Everyone picks the countries they\'d go to.' },
-    when:  { icon: 'calendar', color: '#ff8a1f', blurb: 'Find the dates that work for the group.' },
+    where: { icon: 'globe',    color: '#1a86ff', blurb: 'For groups: everyone votes on the places they\'d go, and the overlap wins.' },
+    when:  { icon: 'calendar', color: '#ff8a1f', blurb: 'For groups: everyone marks the days they\'re free, and the shared days show.' },
     plan:  { icon: 'list',     color: '#8b5cf6', blurb: 'Lay out each day, hour by hour.' },
     map:   { icon: 'pin',      color: '#16b364', blurb: 'See every stop and stay on a map.' },
   };
@@ -81,7 +81,24 @@ const Share = (() => {
     const errEl    = document.getElementById('tabs-error');
     const createEl = document.getElementById('tabs-create');
     const backEl   = document.getElementById('tabs-back');
-    let chosen = TABS.map(t => t[0]);
+    const whoEl    = document.getElementById('tabs-who');
+    const hintEl   = document.getElementById('tabs-hint');
+    const ALL = TABS.map(t => t[0]);
+    const SOLO = ['plan', 'map']; // Where and When are for a group to decide together
+    let chosen = ALL;
+
+    // "Just me" and "A group" are shortcuts for which tabs are on; they follow the tiles.
+    const syncWho = () => {
+      const solo = !chosen.includes('where') && !chosen.includes('when');
+      whoEl.querySelectorAll('.who-tile').forEach(t => t.classList.toggle('on', (t.dataset.who === 'solo') === solo));
+      hintEl.textContent = solo
+        ? 'Where and When help a group agree on a place and dates, so they\'re off. Turn them on any time.'
+        : 'Where and When are for deciding together. Planning alone? Choose "Just me".';
+    };
+    whoEl.querySelectorAll('.who-tile').forEach(btn => { btn.onclick = () => {
+      chosen = btn.dataset.who === 'solo' ? SOLO : ALL;
+      draw(); hydrateIcons(tiles); syncWho();
+    }; });
 
     nameEl.value = '';
     errEl.classList.add('hidden');
@@ -98,12 +115,15 @@ const Share = (() => {
         chosen = TABS.map(t => t[0]).filter(k => (k === key ? !on : chosen.includes(k)));
         tile.classList.toggle('on', !on);
         tile.setAttribute('aria-pressed', String(!on));
+        syncWho();
         Motion.pop(tile);
       });
       return tile;
     }));
     draw();
+    syncWho();
     hydrateIcons(tiles);
+    hydrateIcons(whoEl);
     overlay.classList.remove('hidden');
     Motion.enter('#tabs-tiles .tab-tile');
     setTimeout(() => nameEl.focus(), 60);
